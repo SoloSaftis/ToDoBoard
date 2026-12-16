@@ -1,0 +1,7 @@
+node_modules/
+*.tmp
+*.log
+.todo/
+*.lock
+*.lock.break
+projects.json

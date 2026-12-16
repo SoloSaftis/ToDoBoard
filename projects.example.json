@@ -1,0 +1,11 @@
+{
+ "port": 47615,
+ "projects": [
+  {
+   "key": "myapp",
+   "label": "MyApp To-Do",
+   "match": "myapp",
+   "file": "C:/Projects/MyApp/.todo/todo.json"
+  }
+ ]
+}

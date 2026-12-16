@@ -1,0 +1,872 @@
+<title>__LIST_LABEL__</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: one narrow column. Status header with the last-update clock, an "add a task" box,
+   filter chips, then sections of task cards. Each card opens into its steps, the owner's
+   decision buttons and notes. State is shown by shape (box) + pill, not colour alone. */
+:root {
+  --bg: #f4f6fa; --surface: #ffffff; --raised: #f8fafc; --line: #d9dfe8; --fg: #141a26; --muted: #5a6577;
+  --done: #157a4a; --progress: #9a5800; --todo: #8b95a6; --accent: #2f6fd6; --on-accent: #ffffff;
+  --track: #e2e7ef; --alert: #c2410c;
+  --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --body: Inter, "Segoe UI", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f1520; --surface: #151d2b; --raised: #1a2434; --line: #263246; --fg: #eef2f8; --muted: #9aa6b8;
+  --done: #3fc487; --progress: #f0a53a; --todo: #6f7c90; --accent: #6aa5ff; --on-accent: #0f1520;
+  --track: #1f2a3b; --alert: #fb923c; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #0f1520; --surface: #151d2b; --raised: #1a2434; --line: #263246; --fg: #eef2f8; --muted: #9aa6b8;
+  --done: #3fc487; --progress: #f0a53a; --todo: #6f7c90; --accent: #6aa5ff; --on-accent: #0f1520;
+  --track: #1f2a3b; --alert: #fb923c; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px; line-height: 1.5; }
+.wrap { max-width: 860px; margin: 0 auto; padding-block: 28px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 22px; }
+header { display: flex; flex-direction: column; gap: 12px; }
+h1 { font-family: var(--display); font-size: 30px; line-height: 1.15; margin: 0; display: flex; align-items: center; gap: 12px; text-wrap: balance; }
+h1 .mark { width: 30px; height: 30px; border-radius: 7px; background: var(--accent); display: inline-grid; place-items: center; flex: none; }
+h1 .mark::after { content: ""; width: 14px; height: 14px; border-radius: 3px; background: var(--surface); }
+.bar { height: 10px; border-radius: 5px; background: var(--track); display: flex; overflow: hidden; }
+.bar i { display: block; height: 100%; }
+.bar .d { background: var(--done); } .bar .p { background: var(--progress); }
+.counts { display: flex; flex-wrap: wrap; gap: 4px 22px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.counts b { color: var(--fg); font-weight: 600; }
+.status { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; }
+.status dt { color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; padding-top: 2px; }
+.status dd { margin: 0; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.status .rel { color: var(--muted); }
+.live { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--done); margin-right: 7px; vertical-align: 1px; }
+.live.off { background: var(--todo); }
+@media (prefers-reduced-motion: no-preference) { .live:not(.off) { animation: pulse 1.8s ease-in-out infinite; } }
+@keyframes pulse { 50% { opacity: .35; } }
+
+.add { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.add > summary { cursor: pointer; padding: 12px 16px; font-weight: 600; list-style: none; display: flex; align-items: center; gap: 10px; }
+.add > summary::-webkit-details-marker { display: none; }
+.add > summary::before { content: "+"; width: 22px; height: 22px; border-radius: 6px; background: var(--accent); color: var(--on-accent); display: inline-grid; place-items: center; font-weight: 700; line-height: 1; flex: none; }
+.add[open] > summary::before { content: "–"; }
+.add form { display: flex; flex-direction: column; gap: 10px; padding: 0 16px 16px; }
+.add .hint { color: var(--muted); font-size: 13px; margin: 0; }
+label.f { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
+input[type="text"], input[type="search"], textarea, select { font: inherit; color: var(--fg); background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; width: 100%; box-sizing: border-box; min-width: 0; }
+textarea { resize: vertical; min-height: 64px; }
+.row-f { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.row-f label.f { flex: 1 1 160px; }
+button { font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--line); background: var(--raised); color: var(--fg); padding: 8px 14px; font-weight: 600; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+button.small { padding: 4px 10px; font-size: 13px; font-weight: 500; }
+button.on { border-color: var(--accent); color: var(--accent); }
+button.danger { color: var(--alert); border-color: var(--alert); }
+button:disabled { opacity: .55; cursor: default; }
+:is(button, input, textarea, select, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.msg { font-size: 13px; color: var(--muted); min-height: 1.2em; margin: 0; }
+.msg.err { color: var(--alert); }
+
+.filters { display: flex; flex-wrap: wrap; gap: 8px; }
+.filters button { border-radius: 999px; padding: 5px 13px; font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.filters button[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+
+main { display: flex; flex-direction: column; gap: 22px; }
+section { display: flex; flex-direction: column; gap: 8px; }
+.sec-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
+  font-size: 12px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); font-variant-numeric: tabular-nums; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.task + .task { border-top: 1px solid var(--line); }
+.task > summary { list-style: none; display: grid; grid-template-columns: 22px 26px minmax(0, 1fr); gap: 10px; padding: 14px 16px 14px 8px; cursor: pointer; }
+.grip { width: 22px; height: 26px; padding: 0; border: 0; background: none; border-radius: 6px; cursor: grab; touch-action: none; display: grid; place-items: center; color: var(--todo); }
+.grip::before { content: ""; width: 10px; height: 16px; background: radial-gradient(circle, currentColor 1.5px, transparent 1.8px) 0 0 / 5px 5.33px; }
+.grip:hover { color: var(--fg); background: var(--raised); }
+.task.dragging { opacity: .45; }
+.task.dragging .grip { cursor: grabbing; }
+.task.drop-before { box-shadow: inset 0 3px 0 var(--accent); }
+.task.drop-after { box-shadow: inset 0 -3px 0 var(--accent); }
+section.drop-into .card { outline: 2px dashed var(--accent); outline-offset: 2px; }
+body.is-dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; }
+.num { font-family: var(--display); font-size: 13px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.subs .num { font-size: 12px; }
+.pill.urgent { border-color: var(--alert); color: var(--alert); }
+.pill.soon { border-color: var(--progress); color: var(--progress); }
+.tools label { font-size: 13px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+.tools select { width: auto; padding: 4px 8px; font-size: 13px; }
+.task > summary::-webkit-details-marker { display: none; }
+.task > summary:focus-visible { outline-offset: -2px; }
+.task.attn > summary { box-shadow: inset 3px 0 0 var(--progress); }
+.box { width: 24px; height: 24px; border-radius: 6px; border: 2px solid var(--todo); margin-top: 1px; display: grid; place-items: center; flex: none; }
+.box.done { background: var(--done); border-color: var(--done); }
+.box.done::after { content: ""; width: 10px; height: 5px; border-left: 2.5px solid var(--surface); border-bottom: 2.5px solid var(--surface); transform: rotate(-45deg) translateY(-1px); }
+.box.in_progress { border-color: var(--progress); }
+.box.in_progress::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--progress); }
+.box.waiting { border: 2px dashed var(--progress); }
+.title { font-weight: 600; font-size: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.title.done span.t { color: var(--muted); text-decoration: line-through; text-decoration-thickness: 1px; }
+.pill { font-size: 12px; font-weight: 600; padding: 1px 9px; border-radius: 999px; border: 1px solid var(--todo); color: var(--muted); white-space: nowrap; }
+.pill.done { border-color: var(--done); color: var(--done); }
+.pill.in_progress, .pill.waiting { border-color: var(--progress); color: var(--progress); }
+.pill.you { border-color: var(--accent); color: var(--accent); }
+.pill.next { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.sub-count, .times { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; font-weight: 500; }
+.times { margin: 4px 0 0; display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.note { color: var(--muted); margin: 4px 0 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.inner { padding: 0 16px 14px 76px; display: flex; flex-direction: column; gap: 14px; }
+.subs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.subs li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; align-items: start; }
+.subs .box { width: 16px; height: 16px; border-radius: 4px; border-width: 1.5px; margin-top: 3px; }
+.subs .box.done::after { width: 7px; height: 3px; border-width: 2px; }
+.subs .box.in_progress::after { width: 6px; height: 6px; }
+.subs .st { overflow-wrap: anywhere; }
+.subs .st.done { color: var(--muted); text-decoration: line-through; text-decoration-thickness: 1px; }
+.subs small { color: var(--muted); display: block; text-decoration: none; }
+.decide { border: 1px solid var(--progress); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; background: var(--raised); }
+.decide.answered { border-color: var(--line); }
+.decide .q { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.decide .opts, .tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.decide .small-print { margin: 0; font-size: 12px; color: var(--muted); }
+.notes { display: flex; flex-direction: column; gap: 6px; }
+.notes .c { background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.notes .c small { display: block; color: var(--muted); font-variant-numeric: tabular-nums; }
+.notes form { display: flex; gap: 8px; }
+.notes form input { flex: 1 1 auto; }
+.answer button, .notes form button { white-space: nowrap; flex: none; }
+.for-claude > summary { cursor: pointer; color: var(--muted, inherit); font-size: 13px; }
+.empty { color: var(--muted); border: 1px dashed var(--line); border-radius: 10px; padding: 22px 16px; }
+.search { width: 100%; }
+.pill.new { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.pill.quiet { border-style: dashed; border-color: var(--alert); color: var(--alert); }
+.pill.link { border-color: var(--accent); color: var(--accent); text-decoration: none; }
+.pill.link:hover { background: var(--raised); }
+.pill.closed { border-style: dotted; }
+.title.dropped span.t { color: var(--muted); text-decoration: line-through; text-decoration-thickness: 1px; }
+.box.dropped { border-style: dotted; }
+.asks { display: flex; flex-direction: column; gap: 8px; }
+.asks > .sec-head { color: var(--accent); }
+.ask { background: var(--surface); border: 1px solid var(--accent); border-radius: 10px; padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; }
+.ask .who { font-size: 13px; color: var(--muted); margin: 0; }
+.ask .who b { color: var(--fg); }
+.answer { display: flex; gap: 8px; }
+.answer input { flex: 1 1 auto; }
+.foot { color: var(--muted); font-size: 13px; margin: 0; }
+/* Claude sessions at work: claims, blockers, done-when checks, evidence and the work log. */
+.pill.working { border-color: var(--done); color: var(--done); }
+.pill.blocked { border-style: dashed; border-color: var(--progress); color: var(--progress); }
+.pill.expired { border-style: dashed; border-color: var(--alert); color: var(--alert); }
+.sessions { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.sessions .num { margin-right: 6px; }
+.sessions .rel { font-size: 13px; }
+.facts { display: flex; flex-direction: column; gap: 4px; }
+.facts h3 { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.facts p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.facts p small { display: block; color: var(--muted); }
+.checks, .files, .log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.checks li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; align-items: start; overflow-wrap: anywhere; }
+.checks .box { width: 16px; height: 16px; border-radius: 4px; border-width: 1.5px; margin-top: 3px; }
+.checks .box.done::after { width: 7px; height: 3px; border-width: 2px; }
+.files li { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 13px; overflow-wrap: anywhere; }
+.log li { overflow-wrap: anywhere; white-space: pre-wrap; }
+.log li small { display: block; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rec { margin-left: 8px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 0 7px; border-radius: 999px; background: var(--accent); color: var(--on-accent); vertical-align: 1px; }
+button.recommended { border-color: var(--accent); }
+.why { margin: 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+@media (max-width: 480px) { .inner { padding-left: 16px; } h1 { font-size: 25px; } .status { grid-template-columns: minmax(0, 1fr); } }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1><span class="mark" aria-hidden="true"></span>__LIST_LABEL__</h1>
+    <div class="bar" role="img" id="bar" aria-label="Progress"><i class="d" id="bar-d" style="width:0"></i><i class="p" id="bar-p" style="width:0"></i></div>
+    <div class="counts" id="counts"></div>
+    <dl class="status">
+      <dt>Last update</dt><dd id="stamp">Loading…</dd>
+      <dt>Now</dt><dd id="now">–</dd>
+    </dl>
+  </header>
+  <section class="asks" id="asks" hidden aria-label="Questions for you"></section>
+
+  <details class="add" id="add-box">
+    <summary>Add a task</summary>
+    <form id="add-form" autocomplete="off">
+      <p class="hint">It lands in the Inbox. Claude picks it up at the start of the next session or between two tasks, sorts it into the plan and answers on the row.</p>
+      <label class="f" for="add-title">What should be done?
+        <input type="text" id="add-title" maxlength="140" required placeholder="For example: the sign-in page should remember the last username">
+      </label>
+      <label class="f" for="add-note">Details (optional)
+        <textarea id="add-note" maxlength="2000" placeholder="What you expect to see when it is finished, where you noticed it, anything that helps"></textarea>
+      </label>
+      <div class="row-f">
+        <label class="f" for="add-kind">What is it?
+          <select id="add-kind">
+            <option value="task">A task</option>
+            <option value="bug">Something broken</option>
+            <option value="question">A question for Claude</option>
+          </select>
+        </label>
+        <label class="f" for="add-owner">Who does it?
+          <select id="add-owner">
+            <option value="claude">Claude</option>
+            <option value="owner">I do it myself</option>
+          </select>
+        </label>
+        <label class="f" for="add-priority">How soon?
+          <select id="add-priority">
+            <option value="normal">When it fits</option>
+            <option value="soon">Soon</option>
+            <option value="urgent">Before anything else</option>
+          </select>
+        </label>
+        <button type="submit" class="primary" id="add-send">Add to inbox</button>
+      </div>
+      <p class="msg" id="add-msg" role="status"></p>
+    </form>
+  </details>
+
+
+  <input type="search" class="search" id="search" placeholder="Search titles, numbers, notes, questions, checks and the work log" aria-label="Search the list">
+  <div class="filters" id="filters" role="group" aria-label="Show"></div>
+
+  <main id="list">
+    <div class="empty" id="state">Loading the task list…</div>
+  </main>
+  <p class="foot">Drag a task by the dots on its left to change the order or move it to another section (with the keyboard: focus the dots and press the arrow keys); open a task to set its priority or move it to another section. Claude works from the top of each section down, highest priority first.</p>
+  <p class="foot">Approvals for merging to main, publishing, real email and purchases are given in the chat, not here.</p>
+</div>
+
+<script>
+(function () {
+  var LABEL = { done: "done", in_progress: "in progress", waiting: "waiting", todo: "to do", dropped: "not needed" };
+  var KIND = { bug: "something broken", question: "question" };
+  var QUIET_DAYS = 2;
+  // Per-list memory of this browser's last visit, for "new since your last visit".
+  var visitKey = "todo-visit:" + location.pathname, lastVisit = 0, q = "";
+  try { lastVisit = Number(localStorage.getItem(visitKey)) || 0; localStorage.setItem(visitKey, String(Date.now())); } catch (e) {}
+  function closed(t) { var s = st(t.status); return s === "done" || s === "dropped"; }
+  function changedAt(t) { var a = when(t.updatedAt), b = when(t.ownerAt); return a && b ? (a > b ? a : b) : (a || b); }
+  function byOwner(t) { var a = when(t.updatedAt), b = when(t.ownerAt); return !!b && (!a || b >= a); }
+  function isNew(t) { var d = when(t.updatedAt); return !!(lastVisit && d && d.getTime() > lastVisit && !byOwner(t)); }
+  function quiet(t) { var d = changedAt(t); return st(t.status) === "in_progress" && !!d && Date.now() - d.getTime() > QUIET_DAYS * 864e5; }
+  function label(t) { return t.label ? String(t.label) : (t.no != null ? pad(t.no) : ""); }
+  function openQuestion(t) { return !!(t.decision && t.decision.question && !t.decision.answer) && !closed(t); }
+  function hay(t) {
+    var parts = [t.title, t.note, label(t), t.no != null ? pad(t.no) : "", t.ledger, t.pr ? "#" + t.pr : "", t.section,
+      t.decision && t.decision.question, t.decision && t.decision.answer, t.evidence, t.doneBy];
+    notesOf(t).forEach(function (c) { parts.push(c.text); });
+    subsOf(t).forEach(function (s) { parts.push(s.title); });
+    strings(t.acceptance).forEach(function (a) { parts.push(a); });
+    (Array.isArray(t.log) ? t.log : []).forEach(function (l) { if (l) parts.push(l.text, l.by); });
+    return parts.filter(Boolean).join(" ").toLowerCase();
+  }
+  // A field that may be one string or a list, as plain strings (same as lists.mjs).
+  function strings(v) { return (Array.isArray(v) ? v : v ? [v] : []).filter(function (x) { return x != null && x !== ""; }).map(String); }
+  // The claim on a row while its lease runs, else null.
+  function liveClaim(t) { var c = t && t.claim, u = c && when(c.until); return c && c.by && u && u.getTime() > Date.now() ? c : null; }
+  // In progress, but the session's lease has run out without a release.
+  function claimRanOut(t) { return st(t.status) === "in_progress" && !!(t.claim && t.claim.by) && !liveClaim(t); }
+  // A row by id, three-digit number, label or plain number.
+  function findRow(ref) {
+    var r = String(ref == null ? "" : ref).trim(), rows = tasks || [];
+    return rows.filter(function (x) { return x.id === r; })[0] ||
+      rows.filter(function (x) { return label(x) === r || (/^\d+$/.test(r) && x.no != null && num(x.no) === Number(r)); })[0] || null;
+  }
+  // Rows this row waits for that are not done yet; unknown references count as waiting.
+  function blockers(t) {
+    return strings(t.blockedBy).map(function (ref) { return { ref: ref, row: findRow(ref) }; })
+      .filter(function (b) { return !b.row || st(b.row.status) !== "done"; })
+      .map(function (b) { return b.row ? label(b.row) : b.ref + "?"; });
+  }
+  function ownersJob(t) { return t.owner === "owner" || t.owner === "you"; }
+  // What a Claude session could start right now.
+  function readyForClaude(t) {
+    return !closed(t) && st(t.status) !== "waiting" && !ownersJob(t) && !(t.source === "owner" && !t.triaged) &&
+      !openQuestion(t) && !blockers(t).length && !liveClaim(t);
+  }
+  function sinceText(value) { var d = when(value); return d ? fmtDay.format(d) + " (" + ago(d) + ")" : ""; }
+  function sections() {
+    var seen = Object.create(null), out = [];
+    (tasks || []).forEach(function (t) { var n = String(t.section || "Other"); if (!seen[n]) { seen[n] = 1; out.push({ name: n, order: num(t.sectionOrder) }); } });
+    return out.sort(function (a, b) { return a.order - b.order; });
+  }
+  var PRIORITY = { urgent: "before anything else", soon: "soon", later: "later" };
+  var PRIORITY_CHOICES = [["urgent", "Before anything else"], ["soon", "Soon"], ["normal", "When it fits"], ["later", "Later"]];
+  var drag = null;
+  var refocus = null; // a row whose summary gets focus back after the next repaint
+  function num(v) { return Number(v) || 0; }
+  // Steps and notes as stored, skipping anything malformed so one bad entry cannot stop the page.
+  function isObj(v) { return v !== null && typeof v === "object" && !Array.isArray(v); }
+  function subsOf(t) { return (Array.isArray(t.subtasks) ? t.subtasks : []).filter(isObj); }
+  function notesOf(t) { return (Array.isArray(t.comments) ? t.comments : []).filter(isObj); }
+  // Same three-digit form that sessions and agents carry in their titles ("005 ...").
+  function pad(n) { var s = String(num(n)); return s.length >= 3 ? s : ("00" + s).slice(-3); }
+  function sectionTasks(name) {
+    return (tasks || []).filter(function (t) { return String(t.section || "Other") === name; })
+      .sort(function (x, y) { return num(x.order) - num(y.order) || String(x.id).localeCompare(String(y.id)); });
+  }
+  // Put task `id` at position `index` of section `name` and renumber that section 1..n.
+  // Only rows whose order (or section) really changes are written.
+  function place(id, name, sectionOrder, index, msg) {
+    if (!db) return Promise.resolve(false);
+    var moved = (tasks || []).filter(function (t) { return t.id === id; })[0]; if (!moved) return Promise.resolve(false);
+    var rows = sectionTasks(name).filter(function (t) { return t.id !== id; });
+    index = Math.max(0, Math.min(rows.length, index));
+    rows.splice(index, 0, moved);
+    var stamp = iso(), jobs = [];
+    rows.forEach(function (t, i) {
+      var patch = null, order = i + 1;
+      if (t.id === id && String(t.section || "Other") !== name) patch = { section: name, sectionOrder: sectionOrder, order: order };
+      else if (num(t.order) !== order) patch = { order: order };
+      if (patch) { patch.ownerAt = stamp; patch.placedAt = stamp; if (t.id === id) { patch.movedAt = stamp; patch.moveSeen = false; } jobs.push(db.doc("tasks/" + t.id).update(patch)); }
+    });
+    return Promise.all(jobs).then(function () { if (msg) say(msg, "Moved."); return true; },
+      function () { if (msg) say(msg, "Could not move it. You need edit access to this list.", true); return false; });
+  }
+  function clearMarks() {
+    list.querySelectorAll(".drop-before, .drop-after, .drop-into").forEach(function (n) { n.classList.remove("drop-before", "drop-after", "drop-into"); });
+  }
+  function dragMove(e) {
+    if (!drag) return;
+    e.preventDefault();
+    if (e.clientY < 70) window.scrollBy(0, -14); else if (e.clientY > window.innerHeight - 70) window.scrollBy(0, 14);
+    var under = document.elementFromPoint(e.clientX, e.clientY);
+    var row = under && under.closest ? under.closest(".task") : null, sec = under && under.closest ? under.closest("section[data-name]") : null;
+    clearMarks(); drag.target = null;
+    if (row && row.dataset.id !== drag.id) {
+      var box = row.getBoundingClientRect(), after = e.clientY > box.top + box.height / 2;
+      row.classList.add(after ? "drop-after" : "drop-before");
+      drag.target = { id: row.dataset.id, after: after, section: row.dataset.section, sectionOrder: num(row.dataset.sectionOrder) };
+    } else if (sec && !row) {
+      sec.classList.add("drop-into");
+      drag.target = { id: null, after: true, section: sec.dataset.name, sectionOrder: num(sec.dataset.order) };
+    }
+  }
+  function dragEnd(e, commit) {
+    if (!drag) return;
+    var d = drag; drag = null;
+    document.body.classList.remove("is-dragging"); d.node.classList.remove("dragging"); clearMarks();
+    try { d.grip.releasePointerCapture(e.pointerId); } catch (err) {}
+    var done = Promise.resolve();
+    if (commit && d.target) {
+      var rows = sectionTasks(d.target.section).filter(function (t) { return t.id !== d.id; }), index = rows.length;
+      if (d.target.id) {
+        for (var i = 0; i < rows.length; i++) if (rows[i].id === d.target.id) { index = i + (d.target.after ? 1 : 0); break; }
+      }
+      done = place(d.id, d.target.section, d.target.sectionOrder, index, null);
+    }
+    done.then(paint, paint);
+  }
+  var FILTERS = [["all", "Everything"], ["new", "Changed since your last visit"], ["you", "Waiting on you"], ["active", "In progress"], ["inbox", "Inbox"], ["ready", "Ready for Claude"], ["blocked", "Blocked"], ["open", "Not finished"]];
+  var list = document.getElementById("list");
+  var db = null, tasks = null, meta = null, filter = "all", open = {}, drafts = Object.create(null);
+  try { open = JSON.parse(localStorage.getItem("uv-todo-open") || "{}"); } catch (e) {}
+  try { filter = localStorage.getItem("uv-todo-filter") || "all"; } catch (e) {}
+
+  function own(map, key) { return Object.prototype.hasOwnProperty.call(map, key) ? map[key] : undefined; }
+  function st(s) { return own(LABEL, s) ? s : "todo"; }
+  function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+  function iso() { return new Date().toISOString(); }
+  function when(value) { var d = value ? new Date(value) : null; return d && !isNaN(d) ? d : null; }
+  var fmtDay = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  var fmtFull = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  function ago(d) {
+    var s = Math.max(0, (Date.now() - d.getTime()) / 1000);
+    if (s < 60) return "just now";
+    if (s < 3600) return Math.floor(s / 60) + " min ago";
+    if (s < 86400) return Math.floor(s / 3600) + " h ago";
+    var days = Math.floor(s / 86400);
+    return days === 1 ? "yesterday" : days + " days ago";
+  }
+  function timeNode(prefix, value) {
+    var d = when(value); if (!d) return null;
+    var n = el("time", null, prefix + " " + fmtDay.format(d) + " (" + ago(d) + ")");
+    n.dateTime = d.toISOString(); n.title = fmtFull.format(d); return n;
+  }
+  function needsYou(t) {
+    return (t.decision && t.decision.question && !t.decision.answer) || st(t.status) === "waiting" || t.owner === "owner" || t.owner === "you";
+  }
+  function isInbox(t) { return String(t.section || "") === "Inbox"; }
+  function match(t) {
+    var s = st(t.status);
+    if (q && hay(t).indexOf(q) < 0) return false;
+    if (filter === "new") return isNew(t);
+    if (filter === "you") return needsYou(t) && !closed(t);
+    if (filter === "active") return s === "in_progress";
+    if (filter === "inbox") return isInbox(t);
+    if (filter === "ready") return readyForClaude(t);
+    if (filter === "blocked") return !closed(t) && blockers(t).length > 0;
+    if (filter === "open") return !closed(t);
+    return true;
+  }
+  function say(node, text, bad) { node.textContent = text; node.className = "msg" + (bad ? " err" : ""); }
+  function write(id, patch, msg, okText) {
+    if (!db) return Promise.resolve(false);
+    patch.ownerAt = iso();
+    return db.doc("tasks/" + id).update(patch).then(function () { if (msg) say(msg, okText || "Saved."); return true; },
+      function (e) { if (msg) say(msg, e && e.code === "conflict" ? "Claude changed this task a moment ago. Look at it again and choose once more." : "Could not save. You need edit access to this list; try again when signed in.", true); return false; });
+  }
+
+  function paintHeader() {
+    var n = { done: 0, in_progress: 0, waiting: 0, todo: 0, dropped: 0 }, total = 0, latest = null, latestRow = null;
+    (tasks || []).forEach(function (t) {
+      var subs = subsOf(t);
+      if (subs.length) subs.forEach(function (s) { n[st(s.status)]++; total++; });
+      else { n[st(t.status)]++; total++; }
+      var d = changedAt(t); if (d && (!latest || d > latest)) { latest = d; latestRow = t; }
+    });
+    n.done += n.dropped;
+    var m = when(meta && meta.updatedAt); if (m && (!latest || m > latest)) latest = m;
+    var active = n.in_progress + n.waiting;
+    document.getElementById("bar-d").style.width = total ? (100 * n.done / total) + "%" : "0";
+    document.getElementById("bar-p").style.width = total ? (100 * active / total) + "%" : "0";
+    document.getElementById("bar").setAttribute("aria-label", n.done + " of " + total + " steps done, " + active + " in progress or waiting");
+    var counts = document.getElementById("counts"); counts.replaceChildren();
+    [[n.done, "done"], [n.in_progress, "in progress"], [n.waiting, "waiting"], [n.todo, "to do"], [total, "steps in total"]].forEach(function (c) {
+      var s = el("span"); s.appendChild(el("b", null, String(c[0]))); s.appendChild(document.createTextNode(" " + c[1])); counts.appendChild(s);
+    });
+    var stamp = document.getElementById("stamp"); stamp.replaceChildren();
+    if (latest) {
+      var t = el("time", null, fmtFull.format(latest)); t.dateTime = latest.toISOString();
+      stamp.appendChild(t); stamp.appendChild(el("span", "rel", " · " + ago(latest)));
+      if (latestRow && changedAt(latestRow) && changedAt(latestRow).getTime() === latest.getTime()) {
+        stamp.appendChild(el("span", "rel", " · " + (byOwner(latestRow) ? "you" : "Claude") + (label(latestRow) ? " on " + label(latestRow) : "")));
+      }
+    } else stamp.textContent = meta && meta.updated ? String(meta.updated) : "No update recorded yet";
+    var now = document.getElementById("now"); now.replaceChildren();
+    // Sessions that hold a live claim on a row: one line each, oldest first.
+    var working = (tasks || []).filter(function (x) { return !closed(x) && liveClaim(x); })
+      .sort(function (x, y) { return (when(x.claim.at) || 0) - (when(y.claim.at) || 0); });
+    if (working.length) {
+      var on = el("span", "live"); on.setAttribute("aria-hidden", "true"); now.appendChild(on);
+      now.appendChild(document.createTextNode(working.length === 1 ? "1 Claude session working" : working.length + " Claude sessions working"));
+      var ul = el("ul", "sessions");
+      working.forEach(function (x) {
+        var li = el("li");
+        if (label(x)) li.appendChild(el("span", "num", label(x)));
+        li.appendChild(document.createTextNode(String(x.title || "Untitled")));
+        var since = sinceText(x.claim.at);
+        li.appendChild(el("span", "rel", " · " + String(x.claim.by) + (since ? " · since " + since : "")));
+        ul.appendChild(li);
+      });
+      now.appendChild(ul);
+      return;
+    }
+    var run = meta && meta.run, live = !!(run && run.active);
+    var dot = el("span", "live" + (live ? "" : " off")); dot.setAttribute("aria-hidden", "true"); now.appendChild(dot);
+    var text = live ? "Claude is working" + (run.task ? " on " + run.task : "") : "No session is running";
+    var since = live ? when(run.since) : null;
+    now.appendChild(document.createTextNode(text + (since ? " since " + fmtDay.format(since) : "") + (meta && meta.now ? ". " + meta.now : "")));
+  }
+
+  function paintFilters() {
+    var box = document.getElementById("filters"); box.replaceChildren();
+    FILTERS.forEach(function (f) {
+      var count = (tasks || []).filter(function (t) { var keep = filter; filter = f[0]; var r = match(t); filter = keep; return r; }).length;
+      var b = el("button", null, f[1] + " " + count); b.type = "button"; b.setAttribute("aria-pressed", String(filter === f[0]));
+      b.addEventListener("click", function () { filter = f[0]; try { localStorage.setItem("uv-todo-filter", filter); } catch (e) {} paint(); });
+      box.appendChild(b);
+    });
+  }
+
+  function decisionBlock(t) {
+    var d = t.decision, box = el("div", "decide" + (d.answer ? " answered" : ""));
+    box.appendChild(el("p", "q", String(d.question)));
+    var msg = el("p", "msg"); msg.setAttribute("role", "status");
+    if (d.answer) {
+      var line = el("p", "small-print"); line.appendChild(document.createTextNode("You answered: "));
+      line.appendChild(el("b", null, String(d.answer)));
+      var at = timeNode("·", d.answeredAt); if (at) { line.appendChild(document.createTextNode(" ")); line.appendChild(at); }
+      box.appendChild(line);
+      var change = el("button", "small", "Change answer"); change.type = "button";
+      change.addEventListener("click", function () { write(t.id, { decision: { answer: null, answeredAt: null }, $expect: { "decision.question": d.question } }, msg, "Answer cleared."); });
+      box.appendChild(change);
+      if (d.recommended && String(d.recommended) !== String(d.answer)) box.appendChild(el("p", "small-print", "Claude had recommended: " + String(d.recommended)));
+    } else {
+      if (d.why) box.appendChild(el("p", "why", "Why Claude recommends " + (d.recommended ? "“" + String(d.recommended) + "”" : "this") + ": " + String(d.why)));
+      var opts = optionButtons(t, d, msg, "Answer saved. Claude reads it at the next check.");
+      if (opts.childNodes.length) box.appendChild(opts);
+      box.appendChild(answerForm(t, d, msg));
+      box.appendChild(el("p", "small-print", (d.from ? "Asked by the " + d.from + " session. " : "") + "Your answer is read at the start of the next session or between two tasks."));
+    }
+    box.appendChild(msg);
+    return box;
+  }
+
+  // One button per option; Claude's recommended option comes first and says so.
+  function optionButtons(t, d, msg, okText) {
+    var opts = el("div", "opts"), list = strings(d.options), rec = d.recommended && strings(d.options).indexOf(String(d.recommended)) >= 0 ? String(d.recommended) : "";
+    if (rec) list = [rec].concat(list.filter(function (o) { return o !== rec; }));
+    list.forEach(function (o) {
+      var b = el("button", o === rec ? "recommended" : null, o); b.type = "button";
+      if (o === rec) { var tag = el("span", "rec", "Recommended"); b.appendChild(tag); b.setAttribute("aria-label", o + " (recommended by Claude)"); }
+      b.addEventListener("click", function () { write(t.id, { decision: { answer: o, answeredAt: iso(), handled: false }, $expect: { "decision.question": d.question, "decision.answer": null } }, msg, okText); });
+      opts.appendChild(b);
+    });
+    return opts;
+  }
+
+  // An answer in the owner's own words, for questions without buttons or when no button fits.
+  function answerForm(t, d, msg, idPrefix) {
+    var form = el("form", "answer"), input = el("input"), send = el("button", "small", "Send answer");
+    input.type = "text"; input.maxLength = 600; input.id = (idPrefix || "ans-") + t.id;
+    input.placeholder = (Array.isArray(d.options) && d.options.length) ? "Or answer in your own words" : "Your answer";
+    input.setAttribute("aria-label", "Your answer"); input.value = drafts["ans:" + t.id] || "";
+    input.addEventListener("input", function () { drafts["ans:" + t.id] = input.value; });
+    send.type = "submit";
+    form.addEventListener("submit", function (e) {
+      e.preventDefault(); var text = input.value.trim(); if (!text) { input.focus(); return; }
+      send.disabled = true;
+      write(t.id, { decision: { answer: text, answeredAt: iso(), handled: false }, $expect: { "decision.question": d.question, "decision.answer": null } }, msg, "Answer saved. Claude reads it at the next check.").then(function (ok) {
+        send.disabled = false; if (ok) { drafts["ans:" + t.id] = ""; input.value = ""; }
+      });
+    });
+    form.appendChild(input); form.appendChild(send);
+    return form;
+  }
+
+  // Questions from Claude and its sessions, at the top so they are never missed.
+  function paintAsks() {
+    var box = document.getElementById("asks");
+    var a = document.activeElement;
+    if (a && box.contains(a) && a.tagName === "INPUT" && a.value) return;
+    var rows = (tasks || []).filter(openQuestion).sort(function (x, y) {
+      return (when(x.decision.askedAt) || changedAt(x) || 0) - (when(y.decision.askedAt) || changedAt(y) || 0);
+    });
+    box.hidden = !rows.length; box.replaceChildren();
+    if (!rows.length) return;
+    var head = el("div", "sec-head"); head.appendChild(el("span", null, "Questions for you")); head.appendChild(el("span", null, String(rows.length)));
+    box.appendChild(head);
+    rows.forEach(function (t) {
+      var d = t.decision, card = el("div", "ask"), msg = el("p", "msg"); msg.setAttribute("role", "status");
+      var who = el("p", "who"); who.appendChild(el("b", null, (label(t) ? label(t) + " " : "") + String(t.title || "")));
+      var asked = when(d.askedAt);
+      who.appendChild(document.createTextNode((d.from ? " · asked by the " + d.from + " session" : " · asked by Claude") + (asked ? " · " + fmtDay.format(asked) : "")));
+      card.appendChild(who);
+      card.appendChild(el("p", "q", String(d.question)));
+      if (d.why) card.appendChild(el("p", "why", "Why Claude recommends " + (d.recommended ? "“" + String(d.recommended) + "”" : "this") + ": " + String(d.why)));
+      var opts = optionButtons(t, d, msg, "Answer saved.");
+      if (opts.childNodes.length) card.appendChild(opts);
+      card.appendChild(answerForm(t, d, msg, "ask-"));
+      card.appendChild(msg);
+      box.appendChild(card);
+    });
+  }
+
+  function notesBlock(t) {
+    var box = el("div", "notes"), comments = notesOf(t);
+    comments.forEach(function (c) {
+      var n = el("div", "c", String(c.text || ""));
+      var who = c.by === "claude" ? "Claude" : "You", at = when(c.at);
+      n.appendChild(el("small", null, who + (at ? " · " + fmtDay.format(at) : "")));
+      box.appendChild(n);
+    });
+    var form = el("form"), input = el("input"), send = el("button", "small", "Add note"), msg = el("p", "msg");
+    input.type = "text"; input.maxLength = 600; input.id = "note-" + t.id; input.placeholder = "A note for Claude on this task";
+    input.setAttribute("aria-label", "A note for Claude on this task"); input.value = drafts[t.id] || "";
+    input.addEventListener("input", function () { drafts[t.id] = input.value; });
+    send.type = "submit"; msg.setAttribute("role", "status");
+    form.addEventListener("submit", function (e) {
+      e.preventDefault(); var text = input.value.trim(); if (!text) return;
+      send.disabled = true;
+      write(t.id, { $append: { comments: [{ text: text, at: iso(), by: "owner" }] } }, msg, "Note saved.").then(function (ok) {
+        send.disabled = false; if (ok) { drafts[t.id] = ""; input.value = ""; }
+      });
+    });
+    form.appendChild(input); form.appendChild(send); box.appendChild(form); box.appendChild(msg);
+    return box;
+  }
+
+  function toolsBlock(t) {
+    var box = el("div", "tools"), msg = el("p", "msg"); msg.setAttribute("role", "status");
+    var name = String(t.section || "Other"), rows = sectionTasks(name), at = 0;
+    rows.forEach(function (x, i) { if (x.id === t.id) at = i; });
+    [["Move up", -1], ["Move down", 1]].forEach(function (m) {
+      var b = el("button", "small", m[0]); b.type = "button";
+      b.disabled = (m[1] < 0 && at === 0) || (m[1] > 0 && at === rows.length - 1);
+      b.addEventListener("click", function () { place(t.id, name, num(t.sectionOrder), at + m[1], msg); });
+      box.appendChild(b);
+    });
+    if (!closed(t)) {
+      var mv = el("label", null, "Move to "), where = el("select"); where.id = "sec-" + t.id;
+      sections().filter(function (s) { return s.name !== "Done"; }).forEach(function (s) { var o = el("option", null, s.name); o.value = s.name; o.dataset.order = String(s.order); where.appendChild(o); });
+      where.value = name;
+      where.addEventListener("change", function () {
+        var opt = where.options[where.selectedIndex];
+        place(t.id, where.value, num(opt.dataset.order), sectionTasks(where.value).length, msg);
+      });
+      mv.appendChild(where); box.appendChild(mv);
+    }
+    // What the owner decides about a row; the session sees it in the inbox until it marks it seen.
+    // An owner button checks only what a session cannot change: that the row is still open (or,
+    // for Bring back and Reopen, still dropped or done), and for Stop, which session holds it.
+    function act(what, patch, comment, ok, expect) {
+      var extra = Object.assign({}, patch, { ownerAction: { what: what, at: iso(), seen: false }, $expect: expect || { $open: true } });
+      if (comment) extra.$append = { comments: [{ text: comment, at: iso(), by: "owner" }] };
+      write(t.id, extra, msg, ok);
+    }
+    var s0 = st(t.status), held = liveClaim(t);
+    var holder = held || (claimRanOut(t) ? t.claim : null);
+    if (holder && !closed(t)) {
+      // Takes the row away from the session that holds it, so it stops and another can pick it up.
+      var who = String(holder.by), free = el("button", "small", "Stop Claude on this task"); free.type = "button"; var freeArmed = false;
+      free.addEventListener("click", function () {
+        if (!freeArmed) { freeArmed = true; free.textContent = "Tap again to stop " + who; setTimeout(function () { freeArmed = false; free.textContent = "Stop Claude on this task"; }, 4000); return; }
+        refocus = t.id;
+        act("released", { claim: null, status: s0 === "in_progress" ? "todo" : s0, stopped: holder.session ? { session: holder.session, by: who } : { by: who } }, "Stopped: " + who + " should stop working on this.", "Stopped. The task is back on the list for any session.",
+          holder.session ? { $open: true, "claim.session": holder.session } : { $open: true, "claim.by": who });
+      });
+      box.appendChild(free);
+      box.appendChild(el("p", "small-print", held ? who + " is working on this. Stopping it puts the task back for any session."
+        : who + " stopped without finishing. Stopping it clears its hold so another session can pick the task up."));
+    }
+    if (!closed(t) && needsYou(t) && !openQuestion(t)) {
+      var did = el("button", "small", "I've done it"); did.type = "button";
+      did.addEventListener("click", function () { act("done-by-owner", { owner: "claude" }, "Done on my side.", "Thanks. Claude checks it and moves it on."); });
+      box.appendChild(did);
+    }
+    if (!closed(t)) {
+      var drop = el("button", "small", "Not needed"); drop.type = "button";
+      drop.addEventListener("click", function () { act("dropped", { status: "dropped", statusBefore: s0 }, "Not needed any more.", "Marked not needed. Claude stops work on it."); });
+      box.appendChild(drop);
+    } else if (s0 === "dropped") {
+      var back = el("button", "small", "Bring it back"); back.type = "button";
+      back.addEventListener("click", function () { act("brought-back", { status: t.statusBefore || "todo" }, "Bring this back.", "Back on the list.", { status: "dropped" }); });
+      box.appendChild(back);
+    } else {
+      var re = el("button", "small", "Reopen: it isn't right"); re.type = "button";
+      re.addEventListener("click", function () { act("reopened", { status: "todo" }, "Reopened: it doesn't work as it should.", "Reopened. Claude looks at it again; add a note with what you saw.", { status: "done" }); });
+      box.appendChild(re);
+    }
+    if (!closed(t)) {
+      var lab = el("label", null, "Priority "), sel = el("select"); sel.id = "prio-" + t.id;
+      PRIORITY_CHOICES.forEach(function (c) { var o = el("option", null, c[1]); o.value = c[0]; sel.appendChild(o); });
+      sel.value = own(PRIORITY, t.priority) ? t.priority : "normal";
+      sel.addEventListener("change", function () { write(t.id, { priority: sel.value, priorityBy: "owner" }, msg, "Priority saved. Claude follows it at the next pick."); });
+      lab.appendChild(sel); box.appendChild(lab);
+      var next = el("button", "small" + (t.doNext ? " on" : ""), t.doNext ? "Marked: do this next" : "Do this next"); next.type = "button";
+      next.setAttribute("aria-pressed", String(!!t.doNext));
+      next.addEventListener("click", function () { write(t.id, { doNext: !t.doNext }, msg, t.doNext ? "Mark removed." : "Marked. Claude raises it at the next pick if nothing blocks it."); });
+      box.appendChild(next);
+    }
+    if (t.source === "owner" && !t.triaged) {
+      var del = el("button", "small danger", "Remove"); del.type = "button"; var armed = false;
+      del.addEventListener("click", function () {
+        if (!armed) { armed = true; del.textContent = "Tap again to remove"; setTimeout(function () { armed = false; del.textContent = "Remove"; }, 4000); return; }
+        db.doc("tasks/" + t.id).delete().catch(function () { say(msg, "Could not remove it.", true); });
+      });
+      box.appendChild(del);
+    }
+    box.appendChild(msg);
+    return box;
+  }
+
+  // A small labelled part of an open row ("Done when", "Files", ...).
+  function fact(heading, content) {
+    var box = el("div", "facts"); box.appendChild(el("h3", null, heading)); box.appendChild(content); return box;
+  }
+
+  function taskNode(t) {
+    var status = st(t.status), subs = subsOf(t);
+    var node = el("details", "task" + (needsYou(t) && status !== "done" ? " attn" : ""));
+    node.open = own(open, t.id) !== undefined ? !!open[t.id] : status === "in_progress" || (needsYou(t) && status !== "done");
+    node.addEventListener("toggle", function () {
+      open[t.id] = node.open; try { localStorage.setItem("uv-todo-open", JSON.stringify(open)); } catch (e) {}
+    });
+    var sum = el("summary"), box = el("span", "box " + status), body = el("div"); box.setAttribute("aria-hidden", "true");
+    body.style.minWidth = "0";
+    node.dataset.id = t.id; node.dataset.section = String(t.section || "Other"); node.dataset.sectionOrder = String(num(t.sectionOrder));
+    var grip = el("button", "grip"); grip.type = "button";
+    grip.setAttribute("aria-label", "Move task " + (label(t) || t.title) + ": drag it, or press the up and down arrow keys.");
+    grip.title = "Drag to reorder or move to another section";
+    grip.addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); });
+    grip.addEventListener("keydown", function (e) {
+      if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+      e.preventDefault(); e.stopPropagation();
+      var name = String(t.section || "Other"), rows = sectionTasks(name), at = 0;
+      rows.forEach(function (x, i) { if (x.id === t.id) at = i; });
+      var to = at + (e.key === "ArrowUp" ? -1 : 1);
+      if (to < 0 || to >= rows.length) return;
+      place(t.id, name, num(t.sectionOrder), to, null).then(function () {
+        paint(); var g = list.querySelector('.task[data-id="' + CSS.escape(t.id) + '"] .grip'); if (g) g.focus();
+      });
+    });
+    grip.addEventListener("pointerdown", function (e) {
+      if (e.button != null && e.button !== 0) return;
+      e.preventDefault();
+      drag = { id: t.id, node: node, grip: grip, target: null };
+      try { grip.setPointerCapture(e.pointerId); } catch (err) {}
+      node.classList.add("dragging"); document.body.classList.add("is-dragging");
+    });
+    grip.addEventListener("pointermove", dragMove);
+    grip.addEventListener("pointerup", function (e) { dragEnd(e, true); });
+    grip.addEventListener("pointercancel", function (e) { dragEnd(e, false); });
+    sum.appendChild(grip);
+    var title = el("div", "title " + status);
+    if (label(t)) title.appendChild(el("span", "num", label(t)));
+    title.appendChild(el("span", "t", String(t.title || "Untitled")));
+    if (isNew(t)) title.appendChild(el("span", "pill new", "new"));
+    if (status !== "todo" && !(status === "in_progress" && liveClaim(t))) title.appendChild(el("span", "pill " + status + (status === "dropped" ? " closed" : ""), LABEL[status]));
+    if (quiet(t)) title.appendChild(el("span", "pill quiet", "no news for " + Math.floor((Date.now() - changedAt(t).getTime()) / 864e5) + " days"));
+    if (!closed(t)) {
+      var claim = liveClaim(t), waitsFor = blockers(t);
+      if (claim) { var wk = el("span", "pill working", "Claude: " + String(claim.by)); wk.title = "Since " + sinceText(claim.at) + ", held until " + sinceText(claim.until).replace(/ \(.*\)$/, ""); title.appendChild(wk); }
+      else if (claimRanOut(t)) { var ro = el("span", "pill expired", "stalled: " + String(t.claim.by) + " stopped"); ro.title = "No news from " + String(t.claim.by) + " for a while; another session can take it over."; title.appendChild(ro); }
+      if (waitsFor.length) title.appendChild(el("span", "pill blocked", "blocked by " + waitsFor.join(", ")));
+      if (t.ownerAction && t.ownerAction.what === "released" && !t.ownerAction.seen) title.appendChild(el("span", "pill you", "you stopped it"));
+    }
+    if (own(KIND, t.kind)) title.appendChild(el("span", "pill", own(KIND, t.kind)));
+    if ((t.owner === "owner" || t.owner === "you") && !closed(t)) title.appendChild(el("span", "pill you", "yours to do"));
+    if (t.prUrl && /^https:\/\//.test(String(t.prUrl))) {
+      var pr = el("a", "pill link", "PR " + (t.pr ? "#" + t.pr : "")); pr.href = String(t.prUrl); pr.target = "_blank"; pr.rel = "noopener";
+      pr.addEventListener("click", function (e) { e.stopPropagation(); });
+      title.appendChild(pr);
+    }
+    if (t.wave && !closed(t)) title.appendChild(el("span", "pill", "wave " + t.wave));
+    if (t.decision && t.decision.question && !t.decision.answer && status !== "done") title.appendChild(el("span", "pill you", "your decision"));
+    if (t.doNext && status !== "done") title.appendChild(el("span", "pill next", "next"));
+    if (own(PRIORITY, t.priority) && status !== "done") title.appendChild(el("span", "pill " + t.priority, own(PRIORITY, t.priority)));
+    if (t.source === "owner") title.appendChild(el("span", "pill", t.triaged ? "added by you" : "added by you · not yet read"));
+    if (subs.length) {
+      var sd = subs.filter(function (x) { return st(x.status) === "done"; }).length;
+      title.appendChild(el("span", "sub-count", sd + " of " + subs.length + " steps"));
+    }
+    body.appendChild(title);
+    if (t.note) body.appendChild(el("p", "note", String(t.note)));
+    var times = el("p", "times");
+    [timeNode("Added", t.createdAt), timeNode("Changed", t.updatedAt)].forEach(function (x) { if (x) times.appendChild(x); });
+    if (t.ledger) times.appendChild(el("span", null, "Ledger " + String(t.ledger)));
+    if (times.childNodes.length) body.appendChild(times);
+    sum.appendChild(box); sum.appendChild(body); node.appendChild(sum);
+
+    var inner = el("div", "inner");
+    if (t.decision && t.decision.question) inner.appendChild(decisionBlock(t));
+    var accept = strings(t.acceptance);
+    if (accept.length) {
+      var checks = el("ul", "checks"), isDone = status === "done";
+      accept.forEach(function (a) {
+        var li = el("li"), b = el("span", "box" + (isDone ? " done" : "")); b.setAttribute("aria-hidden", "true");
+        li.appendChild(b); li.appendChild(el("span", null, a)); checks.appendChild(li);
+      });
+      checks.setAttribute("aria-label", isDone ? "Done when (all met)" : "Done when");
+      inner.appendChild(fact("Done when", checks));
+    }
+    var files = strings(t.files);
+    if (strings(t.verify).length || files.length) {
+      var forClaude = el("details", "for-claude"); forClaude.appendChild(el("summary", null, "For Claude: how to check, files"));
+      if (strings(t.verify).length) forClaude.appendChild(fact("How to check", el("p", null, strings(t.verify).join("\n"))));
+      if (files.length) { var fl = el("ul", "files"); files.forEach(function (f) { fl.appendChild(el("li", null, f)); }); forClaude.appendChild(fact("Files", fl)); }
+      inner.appendChild(forClaude);
+    }
+    if (strings(t.outOfScope).length) inner.appendChild(fact("Not part of this", el("p", null, strings(t.outOfScope).join("\n"))));
+    if (subs.length) {
+      var ul = el("ul", "subs");
+      subs.forEach(function (x, i) {
+        var xs = st(x.status), li = el("li"), b = el("span", "box " + xs); b.setAttribute("aria-hidden", "true");
+        var wrap = el("span"), tx = el("span", "st " + xs, String(x.title || "")); wrap.style.minWidth = "0";
+        if (t.no != null) { wrap.appendChild(el("span", "num", pad(t.no) + "." + (i + 1))); wrap.appendChild(document.createTextNode(" ")); }
+        wrap.appendChild(tx);
+        if (xs !== "done" && xs !== "todo") { wrap.appendChild(document.createTextNode(" ")); wrap.appendChild(el("span", "pill " + xs, LABEL[xs])); }
+        var at = when(x.at), small = [x.note ? String(x.note) : "", at ? (xs === "done" ? "Done " : "Changed ") + fmtDay.format(at) : ""].filter(Boolean).join(" · ");
+        if (small) wrap.appendChild(el("small", null, small));
+        li.appendChild(b); li.appendChild(wrap); ul.appendChild(li);
+      });
+      inner.appendChild(ul);
+    }
+    if (t.evidence) {
+      var ev = el("p", null, String(t.evidence)), byLine = [t.doneBy ? "Checked by " + String(t.doneBy) : "", t.doneAt && when(t.doneAt) ? fmtDay.format(when(t.doneAt)) : ""].filter(Boolean).join(" · ");
+      if (byLine) ev.appendChild(el("small", null, byLine));
+      inner.appendChild(fact("How it was checked", ev));
+    }
+    var log = (Array.isArray(t.log) ? t.log : []).filter(function (l) { return l && l.text; });
+    if (log.length) {
+      var ol = el("ul", "log"), recent = log.slice(-10).reverse();
+      recent.forEach(function (l) {
+        var text = String(l.text) === "claimed" ? "Started" : String(l.text);
+        if (t.evidence && text === "done: " + String(t.evidence)) text = "Done";
+        var li = el("li", null, text), at = when(l.at);
+        li.appendChild(el("small", null, [l.by ? String(l.by) : "", at ? fmtDay.format(at) : ""].filter(Boolean).join(" · ")));
+        ol.appendChild(li);
+      });
+      inner.appendChild(fact("Work log" + (log.length > 10 ? " (latest 10 of " + log.length + ")" : ""), ol));
+    }
+    inner.appendChild(notesBlock(t));
+    inner.appendChild(toolsBlock(t));
+    node.appendChild(inner);
+    return node;
+  }
+
+  function paintList() {
+    // Keep focus and typing: do not rebuild while the owner is typing a note.
+    var a = document.activeElement;
+    if (drag) return;
+    if (a && list.contains(a) && a.tagName === "INPUT" && a.value) return;
+    var shown = tasks.filter(match);
+    if (!tasks.length) { list.replaceChildren(el("div", "empty", "No tasks yet. Add one above, or Claude adds them as the plan is written.")); return; }
+    if (!shown.length) { list.replaceChildren(el("div", "empty", "Nothing here right now. Choose Everything to see the whole list.")); return; }
+    var sections = [], byName = Object.create(null);
+    shown.forEach(function (t) {
+      var name = String(t.section || "Other");
+      if (!byName[name]) { byName[name] = { name: name, order: Number(t.sectionOrder) || 0, tasks: [] }; sections.push(byName[name]); }
+      byName[name].tasks.push(t);
+    });
+    sections.sort(function (x, y) { return x.order - y.order; });
+    var frag = document.createDocumentFragment();
+    sections.forEach(function (sec) {
+      sec.tasks.sort(function (x, y) { return num(x.order) - num(y.order) || String(x.id).localeCompare(String(y.id)); });
+      var done = sec.tasks.filter(function (t) { return st(t.status) === "done"; }).length;
+      var s = el("section"), head = el("div", "sec-head");
+      s.dataset.name = sec.name; s.dataset.order = String(sec.order);
+      head.appendChild(el("span", null, sec.name)); head.appendChild(el("span", null, done + " / " + sec.tasks.length + " done"));
+      s.appendChild(head);
+      var card = el("div", "card");
+      sec.tasks.forEach(function (t) { card.appendChild(taskNode(t)); });
+      s.appendChild(card); frag.appendChild(s);
+    });
+    list.replaceChildren(frag);
+    if (refocus) { var back = list.querySelector('.task[data-id="' + CSS.escape(refocus) + '"] > summary'); if (back) { back.focus(); refocus = null; } }
+  }
+
+  function paint() { if (tasks === null) return; paintHeader(); paintAsks(); paintFilters(); paintList(); }
+  var searchBox = document.getElementById("search"), searchTimer = null;
+  searchBox.addEventListener("input", function () {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(function () { q = searchBox.value.trim().toLowerCase(); paint(); }, 150);
+  });
+  function message(text) { list.replaceChildren(el("div", "empty", text)); }
+
+  var addForm = document.getElementById("add-form"), addMsg = document.getElementById("add-msg");
+  addForm.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var title = document.getElementById("add-title"), note = document.getElementById("add-note"), pr = document.getElementById("add-priority");
+    var text = title.value.trim();
+    if (!text) { say(addMsg, "Write what should be done first.", true); return; }
+    if (!db) { say(addMsg, "The list is not connected in this view. Open it signed in to claude.ai.", true); return; }
+    var send = document.getElementById("add-send"), now = iso(), id = "owner-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    send.disabled = true;
+    var no = (tasks || []).reduce(function (m, t) { return Math.max(m, num(t.no)); }, 0) + 1;
+    var last = sectionTasks("Inbox").reduce(function (m, t) { return Math.max(m, num(t.order)); }, 0);
+    var kind = document.getElementById("add-kind"), owner = document.getElementById("add-owner");
+    db.doc("tasks/" + id).set({ no: no, section: "Inbox", sectionOrder: 0, order: last + 1, title: text, note: note.value.trim(),
+      priority: pr.value, kind: kind.value, owner: owner.value, status: "todo", source: "owner", triaged: false, createdAt: now, ownerAt: now }).then(function () {
+      title.value = ""; note.value = ""; pr.value = "normal"; kind.value = "task"; owner.value = "claude"; send.disabled = false;
+      say(addMsg, "Added to the Inbox. Claude reads it at the next check.");
+    }, function () { send.disabled = false; say(addMsg, "Could not add it. You need edit access to this list.", true); });
+  });
+
+  var timer = setTimeout(function () {
+    if (tasks === null) message("The list could not be loaded. Reopen this page to try again; you need to be signed in to see it.");
+  }, 10000);
+  function fail() { clearTimeout(timer); if (tasks === null) message("The list is not available in this view. Open it signed in to claude.ai."); }
+  var use = window.claude && window.claude.use ? window.claude.use("db") : Promise.resolve(null);
+  use.then(function (handle) {
+    if (!handle) { fail(); return; }
+    db = handle;
+    db.collection("tasks").onSnapshot(function (snap) {
+      clearTimeout(timer);
+      // Snapshot bodies are frozen: copy before adding the id, or the id is silently lost.
+      tasks = snap.docs.map(function (d) { var v = Object.assign({}, d.data() || {}); v.id = d.id; return v; });
+      paint();
+    }, fail);
+    db.doc("meta/summary").onSnapshot(function (snap) { meta = snap.exists ? snap.data() : null; paint(); }, function () {});
+  }, fail);
+  // Keep "x min ago" honest without reloading.
+  setInterval(function () { if (tasks !== null) { paintHeader(); } }, 30000);
+  // Refresh the "x days" and "new" marks on the rows now and then, never while typing or dragging.
+  setInterval(function () { var a = document.activeElement; if (tasks !== null && !drag && !(a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT"))) paint(); }, 300000);
+})();
+</script>

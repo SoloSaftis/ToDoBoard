@@ -1,0 +1,5 @@
+{
+  "name": "todo-button",
+  "version": "0.3.0",
+  "description": "A row above the prompt with a button for the to-do list of the project the session is in. Lists come from the ToDoBoard registry on this PC and open in the app's own Browser pane."
+}

@@ -1,0 +1,312 @@
+#!/usr/bin/env node
+// ToDoBoard as an MCP server (stdio, newline-delimited JSON-RPC 2.0). No dependencies.
+// It gives a Claude session tools to read and work the to-do list of its project, in place
+// of shell commands. Register it once:
+//   claude mcp add --scope user todoboard -- node <this folder>/server.mjs
+//
+// A session works on ONE project's list. Which one: the TODO_PROJECT environment variable
+// when set (a per-project registration), else the project whose pattern matches the
+// folder the server was started in. A tool call that names another project is refused,
+// so a session cannot write another project's list by mistake. There is no delete tool.
+//
+// Each Claude session starts its own copy of this server, so the copy is the session's
+// identity for claims: "session-<pid>" until the session names itself with `by`.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import readline from 'node:readline';
+import {
+  ACK_KINDS, ackPatch, addRow, askRow, boardLine, cardOf, claimRow, coordinate, findRow, finishRow, markDone, getDoc, holds, inboxLines, lastOwnerNote, listLines, liveClaim,
+  nameOf, numberOf, pad, projectsFor, readyRows, releaseAll, releaseRow, rowsOf, updateRow,
+} from '../server/lists.mjs';
+import { config, findList } from '../server/store.mjs';
+
+const VERSION = '0.4.0';
+const CWD = process.env.TODO_CWD || process.cwd();
+let me = process.env.TODO_SESSION || null;
+// This process's own id on its claims: they belong to this session whatever it calls itself,
+// no other process can act on them by using the same name, and closing gives back exactly these.
+const SESSION_ID = crypto.randomUUID();
+// Rows this session claimed, to tell it when the owner freed one or its lease ran out.
+const held = new Set(); // "<session>|<row id>"
+// What this session was shown of the owner's input on each row (answer, newest note, action, move),
+// so marking it handled, read or seen covers exactly that and never input that came after.
+const shown = new Map();
+const mine = (by, rowId) => `${by.session}|${rowId}`;
+function remember(row, by) {
+  shown.set(mine(by, row.id), { answer: row.decision?.answer ?? null, answeredAt: row.decision?.answeredAt ?? null, notes: lastOwnerNote(row), action: row.ownerAction?.at ?? null, moved: row.movedAt ?? null, title: row.title ?? null, note: row.note ?? null });
+}
+const SESSION_LIMIT = 10 * 1024 * 1024;
+let lastLook = null; // when this session last ran todo_coordinate
+
+function ownProject() {
+  if (process.env.TODO_PROJECT) return process.env.TODO_PROJECT;
+  // Only an unambiguous match of this folder against a local list counts.
+  const own = config().projects.filter((p) => p.file && p.match && new RegExp(p.match, 'i').test(CWD));
+  return own.length === 1 ? own[0].key : null;
+}
+
+/// The list a call works on. Writes need this folder to match exactly one list (or TODO_PROJECT),
+/// so a session can never change another project's list; reading another list is allowed.
+function project(args, writes = false) {
+  const own = ownProject();
+  const asked = typeof args?.project === 'string' && args.project ? args.project : own;
+  if (!asked) throw new Error('No project: this folder matches no registered list. Register the project (see the ToDoBoard README) or set TODO_PROJECT.');
+  if (own && asked !== own) throw new Error(`This session belongs to the "${own}" list and may not touch "${asked}".`);
+  if (writes && !own) throw new Error(`Read only: this folder does not belong to one registered list, so this session may not change "${asked}".`);
+  // Sessions stop adding at 10 MB, so the list always has room for the owner's own changes.
+  if (writes) { try { if (fs.statSync(findList(asked).file).size > SESSION_LIMIT) throw new Error('This list is over 10 MB; ask the owner to clear finished rows before sessions add more'); } catch (error) { if (error.code !== 'ENOENT') throw error; } }
+  return asked;
+}
+
+/// Claim for this session and remember it.
+function claimFor(key, ref, by, options = {}) {
+  const result = claimRow(key, ref, by, options);
+  held.add(mine(by, result.row.id));
+  return result;
+}
+
+/// After a write: warn when a row this session had claimed is no longer its own.
+function claimNote(key, ref, by) {
+  const row = rowsOf(key).rows.find((r) => r.id === ref || numberOf(r) === String(ref) || Number(r.no) === Number(ref));
+  if (!row || !held.has(mine(by, row.id))) return '';
+  const claim = row.claim;
+  if (holds(liveClaim(row), by)) return '';
+  held.delete(mine(by, row.id));
+  const freed = row.ownerAction?.what === 'released' && !row.ownerAction.seen;
+  return freed ? ' Note: the owner stopped you on this row; stop work on it and read todo_inbox.'
+    : ' Note: your claim on this row has lapsed; claim it again (todo_claim) before going on.';
+}
+
+/// This session: its name for the page and the log (naming it once with `by` keeps it, and
+/// renaming keeps its claims) and its process id, which is what owns its claims.
+function checkName(raw) {
+  const name = raw.trim().slice(0, 80);
+  if (!/^[A-Za-z0-9 ._:@#\/+-]+$/.test(name)) throw new Error('A session name uses plain letters, digits and - _ . : / # @ +');
+  // The owner is the person, never a session: their name on a log line would read as their approval.
+  if (/^(owner|you)$/i.test(name.replace(/[^A-Za-z]/g, ''))) throw new Error('"owner" and "you" mean the person; give this session a name of its own');
+  return name;
+}
+
+/// A sub-agent started by this session runs inside the same server process, so it names itself
+/// with `agent` on every call ("t012"): it then has claims and marks of its own, apart from the
+/// top chat's and from the other sub-agents'.
+function who(args) {
+  if (typeof args?.agent === 'string' && args.agent.trim()) {
+    const name = checkName(args.agent);
+    return { name, session: `${SESSION_ID}#${name}` };
+  }
+  if (typeof args?.by === 'string' && args.by.trim()) me = checkName(args.by);
+  return { name: me || `session-${process.pid}`, session: SESSION_ID };
+}
+
+const object = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
+const PROJECT = { type: 'string', description: 'List key. Leave out: the list of the folder this session is in.' };
+const ROW = { type: 'string', description: 'Row number ("012", "003b") or id ("srv-phase3"); "meta/summary" for the header where allowed.' };
+const BY = { type: 'string', description: 'A short name for this session (branch or task, e.g. "t042-login-fix"). Optional; kept for the rest of the session once given.' };
+const AGENT = { type: 'string', description: 'For a sub-agent the top chat started: its name, the task number it works ("t012"). Pass it on every call; it keeps the sub-agent\'s claims apart.' };
+const LOG = { type: 'string', description: 'One line for the row\'s work log: what you did or found. The next session reads it.' };
+const DATA = { type: 'object', description: 'Fields to write. Objects merge; arrays (subtasks, acceptance, files, blockedBy, comments) replace the whole field.' };
+const ROW_FIELDS = 'Fields: title, note, section, priority (urgent|soon|normal|later), kind (task|bug|question), acceptance [checks that prove it is done], verify (exact command or check), files [paths], blockedBy [row numbers], outOfScope, subtasks [{title,status}].';
+
+/// A session's guarded write to a row: allowlisted fields, claims respected, and marks of the
+/// owner's input limited to what this session was shown.
+function sessionWrite(a, dataIn, notesReadIn) {
+  a = { ...a, data: dataIn, notesRead: notesReadIn };
+      const data = a.data ?? {};
+      if (data === null || typeof data !== 'object' || Array.isArray(data)) throw new Error('data must be an object of fields, for example {"note": "..."}');
+      if (!Object.keys(data).length && !a.log && !a.notesRead) throw new Error('Nothing to change: give data, log or notesRead.');
+      const key = project(a, true); const by = who(a);
+      // Marks cover what this session was shown, never owner input that arrived since.
+      const marks = data.decision?.handled || data.ownerAction?.seen || data.moveSeen || data.triaged || a.notesRead;
+      const found = String(a.row).includes('/') ? null : findRow(key, a.row);
+      const seen = found ? shown.get(mine(by, found.id)) : null;
+      if (marks && !seen) throw new Error('Read the row first (todo_inbox or todo_get), so the mark covers what you saw');
+      const expect = {};
+      if (data.decision?.handled) { if (seen.answer === null) throw new Error('No answer from the owner was shown to you on this row'); expect['decision.answer'] = seen.answer; expect['decision.answeredAt'] = seen.answeredAt; }
+      if (data.ownerAction?.seen) expect['ownerAction.at'] = seen.action;
+      if (data.moveSeen) { if (seen.moved === null) throw new Error('No move by the owner was shown to you on this row'); expect.movedAt = seen.moved; }
+      if (data.triaged) { expect.title = seen.title; expect.note = seen.note; }
+      updateRow(key, a.row, data, { by, log: a.log, notesRead: a.notesRead, notesUpTo: seen?.notes ?? null, expect, strict: true });
+      return `${a.row} updated.${claimNote(key, a.row, by)}`;
+    }
+
+const TOOLS = [
+  { name: 'todo_inbox', description: 'Start here, between tasks and at the end of a run. What the owner did on the page that is not handled yet (new rows, answers, notes, do-next marks, priorities, moves, drop/reopen), then the board in one line and the best ready row. Handle owner items first.',
+    inputSchema: object({ agent: AGENT, project: PROJECT, by: BY }),
+    run: (a) => {
+      const key = project(a); const by = who(a);
+      const owner = inboxLines(key);
+      const { rows } = rowsOf(key);
+      rows.forEach((row) => remember(row, by));
+      const next = readyRows(rows, by)[0];
+      return [owner.length ? owner.join('\n') : 'Nothing new from the owner.', boardLine(rows, by),
+        next ? `Ready next: ${numberOf(next)} ${next.title} (todo_next shows it in full and can claim it)` : 'Nothing is ready: everything open is blocked, claimed or waiting on the owner.'].join('\n');
+    } },
+  { name: 'todo_next', description: 'The best row to work on now and everything needed to start: acceptance checks, verify command, files, steps, owner notes, last log lines. Skips rows that are blocked, claimed by another session, waiting on the owner or untriaged. With claim:true it also claims the row (atomic), so no other session takes it.',
+    inputSchema: object({ agent: AGENT, project: PROJECT, by: BY, claim: { type: 'boolean', description: 'Claim the row in the same call (recommended when you start on it).' }, count: { type: 'integer', minimum: 1, maximum: 10, description: 'How many ready rows to list (default 1; more show as one line each).' } }),
+    run: (a) => {
+      const key = project(a); const by = who(a);
+      const { rows } = rowsOf(key);
+      const ready = readyRows(rows, by);
+      if (!ready.length) return `Nothing is ready for ${nameOf(by)}. ${boardLine(rows, by)}`;
+      let top = ready[0]; let head = '';
+      if (a.claim) {
+        // Another session may take a row between the look and the claim: then try the next one.
+        let claimed = null; let lastError = null;
+        for (const candidate of ready) {
+          try { claimed = claimFor(project(a, true), candidate.id, by); break; } catch (error) { lastError = error; if (/^Read only/.test(error.message)) throw error; }
+        }
+        if (!claimed) throw lastError;
+        top = claimed.row; head = `${claimed.renewed ? 'Claim renewed' : 'Claimed'} by ${nameOf(by)} for 30 min; every todo_update with your session renews it.\n`;
+      }
+      const after = rowsOf(key).rows;
+      const shownRow = after.find((r) => r.id === top.id); if (shownRow) remember(shownRow, by);
+      const more = ready.slice(1, Math.max(1, a.count ?? 1)).map((r) => `Also ready: ${numberOf(r)} ${r.title}`);
+      return [head + cardOf(after.find((r) => r.id === top.id) ?? top, after), ...more].join('\n');
+    } },
+  { name: 'todo_list', description: 'The open rows in the owner\'s order, one line each (number, status, section, id, title, steps, marks such as claimed/blocked/question open), with a board summary on top. Finished rows are left out unless all:true.',
+    inputSchema: object({ agent: AGENT, project: PROJECT, section: { type: 'string', description: 'Only this section.' }, all: { type: 'boolean', description: 'Include done and dropped rows.' } }),
+    run: (a) => listLines(project(a), { section: a.section, all: a.all, by: who(a) }).join('\n') || 'No rows.' },
+  { name: 'todo_get', description: 'One row in full: as a readable card, or raw JSON with format:"json". Also meta/summary (JSON).',
+    inputSchema: object({ agent: AGENT, project: PROJECT, row: ROW, format: { type: 'string', enum: ['card', 'json'], description: 'card (default) or json.' } }, ['row']),
+    run: (a) => {
+      const key = project(a);
+      const doc = getDoc(key, a.row);
+      if (!doc) throw new Error(`No row ${a.row}. todo_list shows the numbers.`);
+      const found = String(a.row).includes('/') ? null : findRow(key, a.row); if (found) remember(found, who(a));
+      if (a.format === 'json' || String(a.row).includes('/')) return JSON.stringify(doc, null, 1);
+      const { rows } = rowsOf(key);
+      return cardOf(rows.find((r) => r.no === doc.no && r.title === doc.title) ?? doc, rows);
+    } },
+  { name: 'todo_claim', description: 'Claim a row (or renew your claim) so no other session works on it; the lease runs 30 minutes and every change you make renews it. With release:true gives it back with a handoff note (where it stands, what is next), so the next session can continue.',
+    inputSchema: object({ agent: AGENT, project: PROJECT, row: ROW, by: BY, release: { type: 'boolean', description: 'Give the row back instead of claiming it.' }, note: { type: 'string', description: 'Handoff note for release, or a log line for a claim.' }, minutes: { type: 'integer', minimum: 5, maximum: 240, description: 'Lease length (default 30).' } }, ['row']),
+    run: (a) => {
+      const key = project(a); const by = who(a);
+      if (a.release) return releaseRow(project(a, true), a.row, by, { note: a.note });
+      const { row, renewed } = claimFor(project(a, true), a.row, by, { minutes: a.minutes, note: a.note });
+      return `${numberOf(row)} ${renewed ? 'claim renewed' : 'claimed'} by ${nameOf(by)} until ${row.claim.until}`;
+    } },
+  { name: 'todo_finish', description: 'Mark a row done. Needs evidence: what you ran or checked and what it showed (test counts, the verify command\'s result, PR link, what you saw on screen). Refused while steps are open or a question waits for the owner. Clears the claim and says which rows this unblocks. Use this instead of setting status "done".',
+    inputSchema: object({ agent: AGENT, project: PROJECT, row: ROW, by: BY, evidence: { type: 'string', description: 'How it was checked and the result, e.g. "node --test: 52 pass 0 fail; page shows the claim pill".' }, prUrl: { type: 'string' }, pr: { type: 'integer' } }, ['row', 'evidence']),
+    run: (a) => finishRow(project(a, true), a.row, who(a), { evidence: a.evidence, prUrl: a.prUrl, pr: a.pr }) },
+  { name: 'todo_ask', description: 'Ask the owner a question; it shows under "Questions for you" on the page. Give options and the one you recommend, and keep working on other ready rows: the answer arrives in todo_inbox. blocking:true only when no work on this row can go on without the answer (the row waits and the claim is given back).',
+    inputSchema: object({ agent: AGENT, project: PROJECT, row: ROW, by: BY, question: { type: 'string' }, options: { type: 'array', items: { type: 'string' }, maxItems: 6 }, recommended: { type: 'string', description: 'The option you would pick, so the owner can agree with one tap.' }, why: { type: 'string', description: 'One or two sentences the owner needs to decide.' }, blocking: { type: 'boolean' } }, ['row', 'question']),
+    run: (a) => askRow(project(a, true), a.row, who(a), a) },
+  { name: 'todo_add', description: `Add a row. It gets the next fixed number, its timestamps and, unless given, the last place in section "Next" with status todo. Write rows an agent can finish in one session: a clear title, acceptance checks and a verify command. ${ROW_FIELDS}`,
+    inputSchema: object({ agent: AGENT, project: PROJECT, row: { type: 'string', description: 'New row id: short, lowercase, dashes (e.g. "login-redirect").' }, by: BY, data: DATA }, ['row', 'data']),
+    run: (a) => { const doc = addRow(project(a, true), a.row, a.data, { by: who(a), strict: true }); return `${pad(doc.no)} ${a.row} added to ${doc.section}`; } },
+  { name: 'todo_update', description: `Change fields of a row (or meta/summary), with an optional log line. Stamps updatedAt and renews your claim; refused while another session holds the row. Never overwrite what the owner set on the page (order, section, priority, decision.answer, comments, doNext); mark handled owner items with triaged:true, decision.handled:true, notesRead:true, moveSeen:true, ownerAction.seen:true. Use todo_finish to mark a row done and todo_ask to ask. ${ROW_FIELDS}`,
+    inputSchema: object({ agent: AGENT, project: PROJECT, row: ROW, by: BY, data: DATA, log: LOG, notesRead: { type: 'boolean', description: 'Mark the owner\'s notes on this row as read (done on the stored row, so no new note is lost).' } }, ['row']),
+    run: (a) => sessionWrite(a, a.data ?? {}, a.notesRead) },
+  { name: 'todo_ack', description: 'After acting on a row\'s inbox lines, mark them handled in one call: triaged (NEW), decision.handled (ANSWER), the owner\'s notes read (NOTE), ownerAction.seen (DROPPED, BACK, REOPENED, OWNER DID, FREED), moveSeen (MOVED). It covers only what todo_inbox or todo_get showed you; anything the owner did since stays in the inbox. "only" limits the kinds. DO NEXT and PRIORITY stay until the row closes.',
+    inputSchema: object({ agent: AGENT, project: PROJECT, row: ROW, by: BY, only: { type: 'array', items: { type: 'string', enum: ACK_KINDS }, description: 'Only these kinds. Default: all.' } }, ['row']),
+    run: (a) => {
+      const key = project(a, true);
+      const row = findRow(key, a.row);
+      if (!row) throw new Error(`No row ${a.row}`);
+      const { pending } = ackPatch(row, a.only?.length ? a.only : ACK_KINDS);
+      if (!pending.length) return `${a.row}: nothing to mark`;
+      const data = {};
+      if (pending.includes('new')) data.triaged = true;
+      if (pending.includes('answer')) data.decision = { handled: true };
+      if (pending.includes('action')) data.ownerAction = { seen: true };
+      if (pending.includes('moved')) data.moveSeen = true;
+      sessionWrite(a, data, pending.includes('note'));
+      return `${a.row}: marked ${pending.join(', ')} handled`;
+    } },
+  { name: 'todo_done', description: 'Finish several rows in one write when a release ships them: status done, section Done at its end, doneAt, the version, and evidence (default "released in <version>"). Give version or evidence. A row already done keeps its place and doneAt; an unknown row, or one another session holds, refuses the whole call. For one row you worked on, use todo_finish.',
+    inputSchema: object({ agent: AGENT, project: PROJECT, by: BY, rows: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 100, description: 'Row numbers or ids.' },
+      version: { type: 'string', description: 'The release that shipped them, for example "1.4.0".' }, evidence: { type: 'string', description: 'How the release was checked, if not just the version.' }, note: { type: 'string', description: 'Replaces each row\'s note.' } }, ['rows']),
+    run: (a) => {
+      const key = project(a, true); const by = who(a);
+      const evidence = typeof a.evidence === 'string' && a.evidence.trim() ? a.evidence.trim() : a.version ? `released in ${a.version}` : '';
+      if (evidence.length < 15) throw new Error('Give version (the release that shipped the rows) or evidence of how they were checked (at least 15 characters)');
+      if (evidence.length > 4000 || String(a.note ?? '').length > 4000 || String(a.version ?? '').length > 100) throw new Error('version, evidence or note is too long');
+      const docs = markDone(key, a.rows ?? [], { version: a.version, note: a.note, evidence, by, strict: true });
+      return `${docs.length} row${docs.length === 1 ? '' : 's'} done: ${docs.map((d) => pad(d.no)).join(', ')}`;
+    } },
+  { name: 'todo_coordinate', description: 'For the top chat that runs the board with sub-agents. One call: tidies the board (finished rows to "Done", lapsed claims freed), lists FOR YOU what only the owner can move (open questions with Claude\'s recommendation, rows the owner does, rows waiting on the owner), lists what sessions did SINCE LAST LOOK (started, finished with evidence, asked, released with handoff), and gives START NOW: one brief per ready row nobody holds. Start one background sub-agent per brief (Agent tool, run_in_background), put FOR YOU in front of the owner in plain words, and call this again whenever a sub-agent reports back.',
+    inputSchema: object({ project: PROJECT, max: { type: 'integer', minimum: 0, maximum: 8, description: 'At most this many briefs (default 4; 0 for none).' }, cleanup: { type: 'boolean', description: 'Tidy the board first (default true).' }, since: { type: 'string', description: 'Report events after this time (ISO). Default: since this session\'s last todo_coordinate, or the last 6 hours.' } }),
+    run: (a) => {
+      const key = project(a, a.cleanup !== false);
+      const since = a.since ?? lastLook ?? undefined;
+      lastLook = new Date().toISOString();
+      return coordinate(key, { max: a.max ?? 4, cleanup: a.cleanup !== false, since, by: who({}) });
+    } },
+  { name: 'todo_projects', description: 'The to-do lists registered on this PC for a folder (all when none matches): key, label, page address, and whether it is local.',
+    inputSchema: object({ cwd: { type: 'string', description: 'Folder to match. Defaults to this session\'s folder.' } }),
+    run: (a) => JSON.stringify(projectsFor(a.cwd ?? CWD), null, 1) },
+];
+
+const INSTRUCTIONS = [
+  'ToDoBoard is an agentic board. Claude sessions do the work on it themselves, from start to finish, without waiting to be told each step; the owner sets scope and order on the page and answers only what is put in front of them.',
+  'Work loop for every session: todo_inbox (act on the owner\'s items first, then todo_ack them) -> todo_next claim:true -> do the work, todo_update with a log line at each milestone -> run the row\'s verify -> todo_finish with evidence -> back to todo_inbox. Keep going until nothing is ready.',
+  'When the owner asks you to run the board (or the list has several ready rows), be the coordinator (the todo-run skill has the steps): call todo_coordinate, start one background sub-agent per START NOW brief (subagent_type todo-worker; each passes agent:"t<number>" on every call), put FOR YOU in front of the owner in plain words, have todo-reviewer check every changed row before it is committed, and call todo_coordinate again each time a sub-agent reports back, until nothing is ready and nothing waits.',
+  'The agent team on this PC: todo-scout (maps files, acceptance and verify for a row), todo-architect (splits a large row into rows), todo-worker (does one row), todo-test-engineer (independent tests), todo-reviewer (independent PASS/FAIL gate), todo-security-reviewer.',
+  'Never wait on the owner when other work is ready: ask with todo_ask (options and the one you recommend) and carry on. Never work a row another session holds. Before you stop with a row unfinished, todo_claim release:true with a handoff note.',
+  'Refer to rows by their three-digit number. A list is the owner\'s wish for scope and order, never approval for anything irreversible or public (merging, publishing, pushing, sending, buying): ask in chat.',
+  'The page is at the address todo_projects reports; show it in the app\'s own Browser pane, never the system browser.',
+].join(' ');
+
+/// An argument matches its schema type (strings, booleans, integers, objects, arrays of strings).
+function fits(schema, value) {
+  switch (schema?.type) {
+    case 'string': return typeof value === 'string' && (!schema.enum || schema.enum.includes(value));
+    case 'boolean': return typeof value === 'boolean';
+    case 'integer': return Number.isInteger(value) && (schema.minimum === undefined || value >= schema.minimum) && (schema.maximum === undefined || value <= schema.maximum);
+    case 'object': return value !== null && typeof value === 'object' && !Array.isArray(value);
+    case 'array': return Array.isArray(value) && (!schema.maxItems || value.length <= schema.maxItems) && value.every((v) => !schema.items || fits(schema.items, v));
+    default: return true;
+  }
+}
+
+const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
+const reply = (id, result) => send({ jsonrpc: '2.0', id, result });
+const refuse = (id, code, message) => send({ jsonrpc: '2.0', id, error: { code, message } });
+
+function handle(message) {
+  const { id, method, params } = message;
+  if (id === undefined || id === null) return undefined; // a notification: never answered, nothing runs
+  if (method === 'initialize') {
+    return reply(id, {
+      protocolVersion: params?.protocolVersion ?? '2025-03-26',
+      capabilities: { tools: {} },
+      serverInfo: { name: 'todoboard', version: VERSION },
+      instructions: INSTRUCTIONS,
+    });
+  }
+  if (method === 'ping') return reply(id, {});
+  if (method === 'tools/list') return reply(id, { tools: TOOLS.map(({ run, ...tool }) => tool) });
+  if (method === 'tools/call') {
+    if (id === undefined) return undefined; // a notification: tools only run for requests that expect an answer
+    const tool = TOOLS.find((t) => t.name === params?.name);
+    if (!tool) return refuse(id, -32602, `Unknown tool ${params?.name}`);
+    const args = params.arguments ?? {};
+    const unknown = args && typeof args === 'object' && !Array.isArray(args) ? Object.keys(args).filter((k) => !Object.hasOwn(tool.inputSchema.properties, k)) : ['arguments'];
+    const wrong = unknown.length ? [] : Object.entries(args).filter(([k, v]) => !fits(tool.inputSchema.properties[k], v)).map(([k]) => `${k} (${tool.inputSchema.properties[k].type})`);
+    if (wrong.length) return reply(id, { content: [{ type: 'text', text: `Refused: wrong type for ${wrong.join(', ')}.` }], isError: true });
+    if (unknown.length) return reply(id, { content: [{ type: 'text', text: `Refused: ${tool.name} does not take ${unknown.join(', ')}. It takes: ${Object.keys(tool.inputSchema.properties).join(', ')}.` }], isError: true });
+    try {
+      return reply(id, { content: [{ type: 'text', text: String(tool.run(params.arguments ?? {})) }] });
+    } catch (error) {
+      return reply(id, { content: [{ type: 'text', text: `Refused: ${error.message}` }], isError: true });
+    }
+  }
+  if (id !== undefined) return refuse(id, -32601, `Method not found: ${method}`);
+  return undefined; // a notification: nothing to answer
+}
+
+const input = readline.createInterface({ input: process.stdin });
+input.on('line', (line) => {
+  if (!line.trim()) return;
+  let message;
+  try { message = JSON.parse(line); } catch { return refuse(null, -32700, 'Parse error'); }
+  if (Array.isArray(message)) return refuse(null, -32600, 'Batch requests are not supported; send one request per line');
+  try { handle(message); } catch (error) { if (message?.id !== undefined) refuse(message.id, -32603, 'Internal error'); }
+});
+
+// The session closed: give back what it still holds, so other sessions need not wait for the lease.
+input.on('close', () => {
+  try { const key = ownProject(); if (key) releaseAll(key, { ...who({}), family: true }); } catch { /* the lease runs out by itself */ }
+  process.exit(0);
+});

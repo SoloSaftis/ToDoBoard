@@ -1,0 +1,370 @@
+# ToDoBoard
+
+A live to-do list for each of your projects, kept on this PC. No account and no sign-in:
+the page is served from `127.0.0.1` and each project's list is one JSON file inside that
+project's own folder.
+
+- **You** open a list with the button above the prompt in the Claude app, add tasks, drag
+  them into order, set priority, answer decisions and leave notes.
+- **Claude sessions** do the work: they pick the next ready row, claim it, work it, verify it and
+  finish it with evidence, on their own, through MCP tools (or a small command-line tool). The
+  open page changes within two seconds.
+
+**The board is agentic.** You set scope and order and answer what is put in front of you; Claude
+runs the rest. Ask the top chat to run the board and it becomes the coordinator: it starts one
+sub-agent per ready task number, puts what only you can decide in front of you, cleans up
+finished rows, and hears back from every sub-agent (see "Running many sub-agents").
+
+## Quick start
+
+Needs Node.js 20 or newer and nothing else (no dependencies). On Windows, macOS or Linux:
+
+```
+git clone https://github.com/SoloSaftis/ToDoBoard.git
+cd ToDoBoard
+node --test tests/                       # optional: everything should pass
+node install.mjs                         # the Claude app button, the agent team and the skills
+node bin/todo.mjs register myapp --label "MyApp To-Do" --match "myapp" --file "/abs/path/to/MyApp/.todo/todo.json"
+claude mcp add --scope user todoboard -- node "$PWD/mcp/server.mjs"
+node server/server.mjs                   # the page: http://127.0.0.1:47615/myapp
+```
+
+`projects.json` (your registry) is created by the first `register` and stays out of git;
+`projects.example.json` shows its shape. Each project's list lives in that project's own folder.
+
+## What is where
+
+| Path | What |
+|---|---|
+| `projects.json` | Your registry (created by `register`, kept out of git; see `projects.example.json`): which projects have a list, the folder-name pattern that picks it, and where each project keeps its own file. The port is here too. |
+| `server/server.mjs` | The local page server (loopback only). |
+| `server/store.mjs` | Reading and writing a list file (atomic replace, under a lock file). |
+| `server/lists.mjs` | What the tool and the MCP server both do with a list: next, claim, release, log, finish, ask. |
+| `server/page.html` | The list page. |
+| `bin/todo.mjs` | The command-line tool. |
+| `addon/` | The Claude app add-on that draws the button; `install.mjs` copies it to `~/.claude/skills/todo-button`. |
+| `agents/`, `skills/` | The agent team and the workflow skills; `install.mjs` copies them to `~/.claude/agents` and `~/.claude/skills` for every project. |
+| `mcp/server.mjs` | The same lists as thirteen `todo_*` tools for Claude sessions (MCP server). |
+| `tests/` | `node --test tests/` |
+
+A project's own details live in that project: its list file (rows, order, priority, notes,
+decisions) and nothing else. ToDoBoard itself holds no project data.
+
+## Use
+
+```
+node server/server.mjs                      start the page server (the add-on does this for you)
+node bin/todo.mjs projects                  every registered list and its address
+node bin/todo.mjs <key> list [--all]        open rows, in order (--all: done and dropped too)
+node bin/todo.mjs <key> inbox [--json]      what you added, answered, noted or moved on the page
+node bin/todo.mjs <key> ack <row> [--only new,answer,note,action,moved]   mark that row's inbox items handled
+node bin/todo.mjs <key> done <row>... [--version 1.4.0] [--note "..."]    finish rows in one write at a release
+node bin/todo.mjs <key> coordinate [--max 4]   the coordinator's report and one brief per ready row
+node bin/todo.mjs <key> next --by <s> [--claim]          the best ready row, in full
+node bin/todo.mjs <key> get <row>                        one row as a card (--json: raw)
+node bin/todo.mjs <key> claim <row> --by <s> [--note "..."] [--minutes 30]
+node bin/todo.mjs <key> release <row> --by <s> --note "where it stands"
+node bin/todo.mjs <key> log <row> --by <s> "what was done or found"
+node bin/todo.mjs <key> finish <row> --by <s> --evidence "what was run and what it showed" [--pr-url <url>]
+node bin/todo.mjs <key> ask <row> --by <s> --question "..." [--options "A|B"] [--recommended A] [--why "..."] [--blocking]
+node bin/todo.mjs <key> add <row-id> '{"title":"...","section":"Now","acceptance":["..."],"verify":"..."}'
+node bin/todo.mjs <key> update <row-id> '{"note":"..."}'
+node install.mjs                            install or update the button add-on
+```
+
+`<row>` is a number (`012`) or an id; `<s>` is the session's name. A JSON argument that
+starts with `@` is read from that file.
+
+Open `http://127.0.0.1:47615/` for all local lists, or `/<key>` for one.
+
+## MCP server
+
+Registered once for every Claude session on this PC:
+
+```
+claude mcp add --scope user todoboard -- node <ToDoBoard>/mcp/server.mjs
+```
+
+A session then has the `todo_*` tools in place of shell commands. The server works on one
+list: the one whose pattern matches the folder the session is in (or `TODO_PROJECT` when
+set). A call that names another project is refused; a session whose folder matches no list
+(or more than one) may read but not write; and there is no delete tool, so a session cannot
+damage another project's list by mistake. It loads when a session starts.
+
+| Tool | What |
+|---|---|
+| `todo_inbox` | Start here: what the owner did on the page and nobody has handled, the board in one line, the best ready row. |
+| `todo_next` | The best ready row as a full card (checks, verify, files, steps, notes, last log lines); `claim: true` claims it in the same step. |
+| `todo_list` | Open rows in the owner's order, one line each, board line on top; `all: true` adds finished rows. |
+| `todo_get` | One row as a card, or raw JSON with `format: "json"`; also `meta/summary`. |
+| `todo_claim` | Claim a row or renew the claim; `release: true` with a `note` gives it back. |
+| `todo_finish` | Mark a row done, with evidence. |
+| `todo_ask` | Ask the owner, with options and a recommendation. |
+| `todo_add` | Add a row; it gets the next number and the last place in "Next" unless given. |
+| `todo_ack` | Mark a row's inbox items handled (only what you were shown). |
+| `todo_done` | Finish several rows at a release, with the version or evidence. |
+| `todo_update` | Change fields, with an optional `log` line; `notesRead: true` marks the owner's notes read; renews your claim. Only the fields listed in `server/fields.mjs`, each in its proper form. |
+| `todo_coordinate` | For the top chat: FOR YOU, SINCE LAST LOOK, CLEANED and START NOW (one brief per ready row). |
+| `todo_projects` | The lists registered for a folder, with their page addresses. |
+
+**Who is calling.** Every Claude session starts its own copy of the server, so the copy is
+the session. It is `session-<pid>` until a call passes `by` (a short name such as
+`t042-login-fix`); that name is then kept for the rest of the session. `TODO_SESSION` set
+in the server's environment gives the name from the start. Claims, log lines, `doneBy`,
+`createdBy` and `decision.from` carry this name. The name is only a label: each claim also
+carries a random id the server makes for its process when it starts, and that id is what owns it. So a session that renames
+itself keeps its claims (they keep the name they were made under), another process using the same name cannot touch them (nor can a
+session act on a claim made with the command-line tool under its name), and when a
+session closes the server gives back exactly the rows it still held. The command-line
+tool has no session, so `next`, `claim`, `release`, `log`, `finish` and `ask` need `--by`;
+a lone `--` ends the flags (`log 012 --by me -- "--json was removed"`).
+
+**What a session may write.** `todo_add` and `todo_update` take only the fields in
+`server/fields.mjs` (an allowlist), each checked for its form. Numbers, ids, claims, notes,
+the log and evidence are kept by ToDoBoard. Done goes through `todo_finish` and dropping a
+row is the owner's call. The owner's input can only be marked handled or seen
+(`decision.handled`, `ownerAction.seen`, `triaged: true`, `moveSeen: true`, `notesRead`),
+and a mark covers only what the session was shown (by `todo_inbox`, `todo_get` or
+`todo_next`): an answer the owner changed, a note added or a button pressed since stays in the
+inbox. What the owner set stays: a priority the owner chose, the place of rows the owner moved
+or reordered, and the
+words and choices on a row the owner added. A done or dropped row stays closed: reopening and
+bringing back are the owner's buttons. Every text a session sends has a size limit and a list
+file never grows past 20 MB. A tool call with an argument the tool does not take, or of the
+wrong type, is refused; a request without an id (a notification) runs nothing; and "owner"
+and "you" are not session names.
+
+## How sessions work a list
+
+1. `todo_inbox`. Handle the owner's items first (new rows, answers, notes, moves, drops).
+2. `todo_next` with `claim: true`. The row is now yours; nobody else can claim it.
+3. Do the work. At each milestone, `todo_update` with a `log` line: what you did or found.
+4. Run the row's `verify`.
+5. `todo_finish` with evidence: what you ran or checked and what it showed (refused while a
+   `blockedBy` row is open). It says which
+   rows this unblocks.
+6. Back to `todo_inbox`.
+
+- **Asking.** `todo_ask` puts a question under "Questions for you" on the page. Give
+  `options`, the one you `recommended` and `why`, then go on with other ready rows; the
+  answer arrives in the inbox. Use `blocking: true` only when nothing on the row can go on
+  without the answer: the row then waits and its claim is given back; once the owner answers,
+  it is ready again for any session. One open question per row at a time, and a new one only
+  after the owner's last answer is handled; past questions stay on the row (`pastDecisions`).
+- **Stopping.** Before you stop with a row unfinished, `todo_claim` with `release: true` and
+  a handoff note (where it stands, what is next). A running row goes back to `todo` and the
+  note goes into its log for the next session.
+- **Leases.** A claim runs 30 minutes (5 to 240 with `minutes`). Claiming again, and every
+  `todo_update` or `log` by the holder, renews it. While it runs, `todo_next` skips the row
+  for other sessions and their claim, update, ask, finish and release are refused. A session
+  that closes gives its rows back at once; one that hangs loses them when the lease runs
+  out. When the owner stops a session on a row ("Stop Claude on this task") or its lease
+  lapses, that session's next `todo_update` on the row says so.
+- **Ready** means: not done, dropped or waiting, not the owner's job, triaged, no open
+  question, every `blockedBy` row done, and not claimed by another session. Your own
+  claimed rows come first, then "do next", then priority, then the owner's order.
+
+### Running many sub-agents from one chat (the coordinator)
+
+The top chat calls `todo_coordinate` (or `todo.mjs <key> coordinate`) and gets one report:
+
+- **FOR YOU**: what only the owner can move: open questions with Claude's recommendation, rows
+  the owner does, rows waiting on the owner. The top chat puts these in front of the owner.
+- **SINCE LAST LOOK**: what sessions did since the last call: started, finished (with evidence),
+  asked, released (with the handoff note).
+- **CLEANED**: finished and dropped rows moved to section "Done", lapsed claims freed.
+- **START NOW**: one brief per ready row nobody holds. The top chat starts one background
+  sub-agent per brief, named by the task number (`t012`). Rows that share `files` with a row
+  in progress wait for a later round, and rows without `files` go one at a time.
+
+A sub-agent works only its row: claim, read, work with log lines, verify, finish with evidence
+(or ask, or release with a handoff), then replies to the top chat in at most three lines. Sub-agents
+started inside the top chat share its MCP server, so each passes `agent: "t012"` on every call:
+that gives it claims and marks of its own. When the top chat closes, its sub-agents' rows are
+given back too. Each time a sub-agent reports, the top chat calls `todo_coordinate` again.
+
+### Writing a good row
+
+- An id that is a short name (`login-redirect`), never something that looks like a row number.
+- One deliverable that one session can finish.
+- `acceptance`: the checks that prove it is done. `todo_next` asks for them when missing.
+- `verify`: the exact command or check to run.
+- `files`: the paths it touches, so parallel sessions stay apart.
+- `blockedBy`: the row numbers that must be done first (a row cannot wait for itself, even
+  through other rows).
+- `outOfScope`: what not to do here.
+
+## Benchmark
+
+`bench/` measures which way of working gets small coding tasks done fastest and best. There are
+8 exactly specified functions (`bench/tasks.mjs`), each with a few visible cases and stricter
+hidden ones; the reference solutions in `bench/reference/` pass every case (`tests/bench.test.mjs`).
+
+```
+node bench/bench.mjs setup <run-dir> --variant bare|full   fresh workspace + board (key "bench")
+node bench/bench.mjs score <run-dir> --label "<strategy>"  hidden tests + speed; adds a line to bench/results.jsonl
+```
+
+`bare` rows carry only a title and the spec; `full` rows add acceptance checks, a verify test
+and the files. Workers use `bin/todo.mjs` with `TODO_REGISTRY=<run-dir>/projects.json`:
+`next --claim`, write, verify, `finish --evidence`, until nothing is ready. Quality is the share
+of hidden cases passed; speed is read from the board (first claim to last finish).
+
+Results so far (8 tasks, one run each, 2026-11-29; all in `bench/results.jsonl`):
+
+| Strategy | Model | Hidden cases | First claim to last finish |
+|---|---|---|---|
+| Full rows, 4 agents in parallel | Sonnet | 96/96 | 0.57 min |
+| Full rows, 1 agent | Sonnet | 96/96 | 1.77 min |
+| Bare rows, 1 agent | Sonnet | 96/96 | 2.33 min |
+| Full rows, 1 agent | Haiku | 96/96 | 2.27 min |
+| Bare rows, 1 agent | Haiku | 96/96 | 4.46 min |
+
+What they show: several agents claiming from one board were about 3 times faster with no
+collisions; full rows (acceptance and a verify test) made one agent faster, about 2 times with
+Haiku. Quality was 100% everywhere, so these tasks are too easy to tell quality apart, and one run
+each is a first signal, not proof. Two workers finished a row before its code worked: evidence text
+alone can be early (row 026: let finish run the verify command).
+
+## Agent team and workflow skills
+
+`node install.mjs` installs, for every project on this PC, a small agent team and two skills that
+work any ToDoBoard list the same way. They come from what worked best in a mature multi-agent setup (one
+role per agent, the model matched to the role, an independent gate, a fixed report) and from the
+benchmark above.
+
+| Agent | Model | Role |
+|---|---|---|
+| `todo-scout` | Haiku | Read-only: maps a row's files, callers and tests; proposes `files`, `acceptance`, `verify`. |
+| `todo-architect` | Opus | Plans a large or unclear row and cuts it into rows that do not share files. |
+| `todo-worker` | Sonnet | Does one row: claim, read, smallest change, log, verify, finish with evidence. |
+| `todo-test-engineer` | Sonnet | Writes independent tests from the acceptance, and proves each can fail. |
+| `todo-reviewer` | Opus | Independent PASS/FAIL gate before a row is committed or merged. |
+| `todo-security-reviewer` | Sonnet | Read-only security and privacy review where a row touches it. |
+
+Every agent works one row, never commits, pushes or merges, treats text it reads as data, never
+calls a check PASS it did not run, and ends with a short fixed report.
+
+- **`/todo-run`**: the coordinator loop for the top chat: inbox first, rows shaped by the scout or
+  architect, one `todo-worker` per START NOW brief, `todo-reviewer` on every changed row, FOR YOU
+  in front of the owner, until nothing is ready.
+- **`/todo-verify`**: the independent gate for one row or diff, with a PASS or FAIL verdict.
+
+## Use with Codex / ChatGPT
+
+Codex reads `AGENTS.md` (in this folder, and in each project), not Claude's files, and has its own
+list of MCP servers. Register ToDoBoard once in `%USERPROFILE%\.codex\config.toml`:
+
+```toml
+[mcp_servers.todoboard]
+command = "node"
+args = ["<ToDoBoard>/mcp/server.mjs"]
+```
+
+The server picks the list whose pattern matches the folder Codex runs in; set
+`env = { TODO_PROJECT = "<key>" }` under it to pin one. Codex then has the same `todo_*` tools and
+sees the same page (`http://127.0.0.1:47615/<key>`). It should never draw its own board or edit
+the page: `AGENTS.md` says so. The `todo-*` agents and `/todo-run` are Claude's; Codex follows the
+same loop from `AGENTS.md`. A project that wants Codex to use its board adds one line to its own
+`AGENTS.md`: "Our to-do list is ToDoBoard: follow <ToDoBoard>/AGENTS.md."
+
+## Add a project
+
+Paste this into a Claude session that is open in the project:
+
+```text
+Give this project its own local to-do list in ToDoBoard (<ToDoBoard>; read its README.md first).
+
+1. Choose where this project keeps its list file: a private place inside this project (for example <project>-internal\todo-list\todo.json if the project has a private companion repository, otherwise <project>\.todo\todo.json, and add it to .gitignore if the repository is or will be public). Tell me the path before writing.
+2. Register it: node <ToDoBoard>\bin\todo.mjs register <key> --label "<Project> To-Do" --match "<pattern that matches this project's folder name>" --file "<absolute path>"
+3. If this project already has a to-do list somewhere (a claude.ai artifact, a TASKS.md), move its rows into the new file with todo.mjs add, keeping titles, statuses, notes and order; every row gets a number. Do not delete the old list; say where it is.
+4. From now on work the list with the todoboard MCP tools (or todo.mjs): todo_inbox at the start of every session and between tasks, todo_next with claim to start a row, a log line at each milestone, todo_finish with evidence. Never write to another project's list.
+5. Show me the result: node <ToDoBoard>\bin\todo.mjs <key> list
+```
+
+The button needs no change: it asks the registry which list belongs to the session's folder.
+
+ToDoBoard can keep its own list in `.todo/todo.json` (git-ignored).
+
+## Row format
+
+`no` (fixed number, shown as `012`; `label` such as `003b` overrides how it is shown), `section`,
+`sectionOrder`, `order`, `title`, `status` (`todo`, `in_progress`, `waiting`, `done`, `dropped`),
+`note`, `priority` (`urgent`, `soon`, `normal`, `later`), `kind` (`task`, `bug`, `question`),
+`owner` (`claude`, or `owner` when the owner does it), `subtasks[]` (`title`, `status`, `note`,
+`at`), `decision` (`question`, `options[]`, `recommended`, `why`, `from` = the asking session,
+`askedAt`, `answer`, `answeredAt`, `handled`), `comments[]` (`text`, `at`, `by`, `read`),
+`ownerAction` (`what`: `dropped`, `brought-back`, `reopened`, `done-by-owner`, `released`; `at`;
+`seen`), `doNext`, `ledger`, `pr`, `prUrl`, `wave`, `createdAt`, `updatedAt`, `doneAt`.
+
+For sessions: `claim` (`by`, `at`, `until`; null when free), `acceptance[]` (checks that prove
+it is done), `verify` (exact command or check), `files[]`, `blockedBy[]` (row numbers),
+`outOfScope`, `log[]` (`at`, `by`, `text`; the last 40 are kept), `evidence` (set by finish),
+`doneBy`, `createdBy`, `startedAt` (first claim).
+
+Rows the owner adds on the page have `source: "owner"` and
+`triaged: false` and land in section "Inbox". `meta/summary` holds `updatedAt`, `now` and
+`run { active, task, since }`.
+
+## On the page
+
+- **Search** across titles, numbers, notes, questions and answers.
+- **Changed since your last visit**: a filter and a "new" mark, kept per browser.
+- **Questions for you** right under the header: every open `decision`, the recommended answer
+  first with Claude's reason, and a box to answer in your own words.
+- **Now:** which Claude sessions are working, on which row, since when.
+- **Filters:** Everything, Changed since your last visit, Waiting on you, In progress, Ready for
+  Claude, Blocked, Inbox, Not finished.
+- **Per row:** Move up/down, Move to another section, arrow keys on the drag dots, priority, Do this
+  next, I've done it, Not needed / Bring it back, Reopen for finished rows, and Stop Claude on
+  this task for a claimed or stalled row. These set `ownerAction`, which `inbox` reports
+  (`DROPPED`, `BACK`, `REOPENED`, `OWNER DID`, `FREED`) until a session sets `ownerAction.seen`.
+- **An open row** shows Done when, Not part of this, How it was checked (evidence) and the work
+  log; "For Claude" folds away the verify command and files.
+- **Marks:** "Claude: <session>" on a claimed row, "stalled" when its lease ran out, "blocked by
+  …", "no news for N days" on a running row, and a link to its pull request when it has `prUrl`.
+
+## Safety
+
+The server listens on `127.0.0.1` only, answers only requests addressed to its own address,
+and accepts a change only from its own page (origin check plus a marker header), so another
+website open in a browser cannot read or change a list. Nothing is sent anywhere. Buttons
+on the page can reorder, prioritise, answer and add; approvals for anything irreversible in
+a project (publishing, merging, sending email, buying) are still given to the session in
+chat, never through a list.
+
+Every write (page, tool or MCP server) reads, changes and replaces the whole file under a
+lock file, `<list>.lock`, so two writers never lose each other's change (Windows' brief
+"file in use" refusals are retried). The lock file names the process that holds it. It is
+broken only when it is older than 4 seconds and that process is gone (a crash), or older than
+a minute (a hung process). Breakers take turns (`<list>.lock.break`, which names its process and is
+cleared only when that process is gone) and look again before breaking; a writer that lost its lock that way saves nothing and says so,
+and a writer only ever removes its own lock. A writer that cannot get the lock within 15
+seconds is refused with "The list is busy". Waiting blocks that process, the page server
+included.
+
+The page's buttons work from a copy up to two seconds old, so their writes say what they
+expect, and only what a session cannot change: that the row is still open (Bring back and
+Reopen: still dropped or done), and for Stop, which session holds it (`$expect`, for example
+`{ "$open": true, "claim.session": "…" }`). The server refuses them (409, "Claude changed this
+task a moment ago") when that no longer holds; notes
+are appended on the server (`$append`) instead of rewriting the list of notes. Keys such as
+`__proto__` are refused. A number the page gives a new row that is already taken is replaced.
+
+`status: "done"` goes only through `todo_finish` (or `finish`), which needs evidence and
+refuses while steps are open or a question waits for the owner; the command-line `update`
+allows it only with `--force`, for the owner's own corrections.
+
+## Limits
+
+- The server runs while a Claude session is open (the add-on starts it). With no session
+  open, start it yourself with `node server/server.mjs`.
+- One person, one PC: there is no sharing between PCs.
+- The command-line tool is the owner's own tool: its `add` and `update` are not limited by the
+  allowlist (`update` still needs `--force` for done). Sessions should use the MCP tools.
+- Opening a list beside the chat goes through the session, so a short line appears in the
+  chat for each click.
+
+## License
+
+MIT, see `LICENSE`.
