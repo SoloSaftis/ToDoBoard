@@ -153,6 +153,15 @@ body.is-dragging { user-select: none; -webkit-user-select: none; cursor: grabbin
 .sessions { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .sessions .num { margin-right: 6px; }
 .sessions .rel { font-size: 13px; }
+.agents > summary { flex-wrap: wrap; }
+#agent-count { margin-left: auto; font-size: 13px; color: var(--muted); font-weight: 500; }
+.agents .hint { padding: 0 16px 12px; }
+#agent-list { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,320px),1fr)); gap: 10px; padding: 0 16px 16px; }
+.agent { background: var(--raised); border: 1px solid var(--line); border-radius: 9px; padding: 12px; overflow-wrap: anywhere; }
+.agent h3 { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 15px; margin: 0; }
+.agent button { display: block; text-align: left; padding: 8px 0 2px; border: 0; color: var(--accent); overflow-wrap: anywhere; }
+.agent small { display: block; color: var(--muted); font-variant-numeric: tabular-nums; }
+.agent p { margin: 4px 0 0; font-size: 14px; }
 .facts { display: flex; flex-direction: column; gap: 4px; }
 .facts h3 { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .facts p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
@@ -180,6 +189,11 @@ button.recommended { border-color: var(--accent); }
       <dt>Now</dt><dd id="now">–</dd>
     </dl>
   </header>
+  <details class="add agents" id="agents">
+    <summary>Agents <span id="agent-count" role="status">Loading…</span></summary>
+    <p class="hint">Based on this project’s claims and activity. Idle means no current claim. Select a task to open it on the board.</p>
+    <div id="agent-list"></div>
+  </details>
   <section class="asks" id="asks" hidden aria-label="Questions for you"></section>
 
   <details class="add" id="add-box">
@@ -401,6 +415,79 @@ button.recommended { border-color: var(--accent); }
       function (e) { if (msg) say(msg, e && e.code === "conflict" ? "Claude changed this task a moment ago. Look at it again and choose once more." : "Could not save. You need edit access to this list; try again when signed in.", true); return false; });
   }
 
+  // Group by the public name only. Never show the private claim session identifier.
+  function agentRoster(rows, now) {
+    var people = new Map();
+    rows.forEach(function (row) {
+      function record(name, stamp, text) {
+        if (typeof name !== "string" || !name.trim() || name === "owner") return;
+        if (!people.has(name)) people.set(name, { name: name, active: [], expired: [] });
+        var agent = people.get(name), at = when(stamp);
+        if (!agent.last || (at && at >= agent.last.at)) agent.last = { row: row, at: at, text: text };
+        return agent;
+      }
+      record(row.createdBy, row.createdAt, "Created task");
+      if (row.decision) record(row.decision.from, row.decision.askedAt, "Asked a question");
+      var claim = row.claim, until = claim && when(claim.until);
+      var holder = claim && record(claim.by, claim.at, "Claimed task");
+      if (holder && !closed(row) && until) {
+        (until.getTime() > now ? holder.active : holder.expired).push(row);
+      }
+      (Array.isArray(row.log) ? row.log : []).forEach(function (entry) {
+        if (entry) record(entry.by, entry.at, entry.text === "claimed" ? "Claimed task" : entry.text);
+      });
+      record(row.doneBy, row.doneAt, "Completed task");
+    });
+    function rank(a) { return a.active.length ? 0 : a.expired.length ? 1 : 2; }
+    return Array.from(people.values()).sort(function (a, b) {
+      return rank(a) - rank(b) || b.last.at - a.last.at || a.name.localeCompare(b.name);
+    });
+  }
+
+  function openAgentTask(id) {
+    clearTimeout(searchTimer);
+    q = searchBox.value = "";
+    filter = "all";
+    open[id] = true;
+    refocus = id;
+    paint();
+  }
+
+  function paintAgents(agents) {
+    var count = document.getElementById("agent-count"), grid = document.getElementById("agent-list");
+    var active = agents.filter(function (a) { return a.active.length; }).length;
+    var expired = agents.filter(function (a) { return !a.active.length && a.expired.length; }).length;
+    var summary = active + " active · " + (agents.length - active - expired) + " idle · " + expired + " expired";
+    if (count.textContent !== summary) count.textContent = summary;
+    var focused = grid.contains(document.activeElement) ? document.activeElement.dataset.jump : null;
+    var cards = document.createDocumentFragment(), restore;
+    if (!agents.length) cards.appendChild(el("span", "foot", "No agent activity recorded yet."));
+    agents.forEach(function (agent) {
+      var card = el("article", "agent"), heading = el("h3", null, agent.name);
+      heading.appendChild(agent.active.length ? el("span", "pill working", "Active") :
+        agent.expired.length ? el("span", "pill expired", "Expired") : el("span", "pill", "Idle"));
+      card.appendChild(heading);
+      function taskLink(row, caption) {
+        var button = el("button", null, (label(row) || row.id) + " · " + (row.title || "Untitled"));
+        button.type = "button";
+        button.dataset.jump = JSON.stringify([agent.name, row.id]);
+        if (button.dataset.jump === focused) restore = button;
+        button.addEventListener("click", function () { openAgentTask(row.id); });
+        card.appendChild(button);
+        card.appendChild(el("small", null, caption));
+      }
+      agent.active.forEach(function (row) { taskLink(row, "Claim until " + fmtDay.format(when(row.claim.until))); });
+      agent.expired.forEach(function (row) { taskLink(row, "Claim expired " + sinceText(row.claim.until)); });
+      var last = agent.last;
+      if (!agent.active.length && !agent.expired.length) taskLink(last.row, "Last task");
+      if (last.text) card.appendChild(el("p", null, String(last.text)));
+      card.appendChild(el("small", null, "Last activity · " + (label(last.row) || last.row.id) + (last.at ? " · " + ago(last.at) : "")));
+      cards.appendChild(card);
+    });
+    grid.replaceChildren(cards);
+    if (restore) restore.focus({ preventScroll: true });
+  }
+
   function paintHeader() {
     var n = { done: 0, in_progress: 0, waiting: 0, todo: 0, dropped: 0 }, total = 0, latest = null, latestRow = null;
     (tasks || []).forEach(function (t) {
@@ -428,12 +515,15 @@ button.recommended { border-color: var(--accent); }
       }
     } else stamp.textContent = meta && meta.updated ? String(meta.updated) : "No update recorded yet";
     var now = document.getElementById("now"); now.replaceChildren();
-    // Sessions that hold a live claim on a row: one line each, oldest first.
-    var working = (tasks || []).filter(function (x) { return !closed(x) && liveClaim(x); })
+    var agents = agentRoster(tasks || [], Date.now());
+    paintAgents(agents);
+    // Use the same lease snapshot for the header and roster.
+    var working = agents.flatMap(function (a) { return a.active; })
       .sort(function (x, y) { return (when(x.claim.at) || 0) - (when(y.claim.at) || 0); });
     if (working.length) {
       var on = el("span", "live"); on.setAttribute("aria-hidden", "true"); now.appendChild(on);
-      now.appendChild(document.createTextNode(working.length === 1 ? "1 Claude session working" : working.length + " Claude sessions working"));
+      var agentCount = agents.filter(function (a) { return a.active.length; }).length;
+      now.appendChild(document.createTextNode(agentCount + (agentCount === 1 ? " active agent" : " active agents") + " · " + working.length + (working.length === 1 ? " task" : " tasks")));
       var ul = el("ul", "sessions");
       working.forEach(function (x) {
         var li = el("li");
@@ -448,7 +538,7 @@ button.recommended { border-color: var(--accent); }
     }
     var run = meta && meta.run, live = !!(run && run.active);
     var dot = el("span", "live" + (live ? "" : " off")); dot.setAttribute("aria-hidden", "true"); now.appendChild(dot);
-    var text = live ? "Claude is working" + (run.task ? " on " + run.task : "") : "No session is running";
+    var text = live ? "Claude is working" + (run.task ? " on " + run.task : "") : "No active claims";
     var since = live ? when(run.since) : null;
     now.appendChild(document.createTextNode(text + (since ? " since " + fmtDay.format(since) : "") + (meta && meta.now ? ". " + meta.now : "")));
   }

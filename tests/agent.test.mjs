@@ -726,6 +726,9 @@ test('MCP: built-in names, look-alike owner names, frozen closed rows, rows the 
     assert.equal((await one.tool('todo_update', { row: '003', data: { note: 'changed after done' } })).error, true);
     // The owner's Stop names the holder only, so a holder renewing its lease cannot block it.
     await one.tool('todo_claim', { row: '001' });
+    // Shorten the live lease so even a same-millisecond renewal changes its deadline.
+    const initial = row(k, 'a').claim;
+    S.write(fileOf(k), 'update', 'tasks/a', { claim: { ...initial, until: new Date(Date.parse(initial.until) - 60000).toISOString() } });
     const seenByPage = row(k, 'a').claim;
     await one.tool('todo_update', { row: '001', log: 'renewing' });
     assert.notEqual(row(k, 'a').claim.until, seenByPage.until);
