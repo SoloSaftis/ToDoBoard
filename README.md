@@ -32,6 +32,19 @@ node server/server.mjs                   # the page: http://127.0.0.1:47615/myap
 `projects.json` (your registry) is created by the first `register` and stays out of git;
 `projects.example.json` shows its shape. Each project's list lives in that project's own folder.
 
+## Agents on the board
+
+Expand **Agents** under the project header to see each recorded agent name, its current
+tasks, claim deadlines and latest activity. Select a task to clear the current filters
+and open the row. The panel follows the board’s live updates and rechecks deadlines
+every 30 seconds, even when no one edits a task.
+
+A name is **Active** while it holds an unexpired claim on an open task. **Expired** means
+a claim has timed out and no other claim for that name is active. **Idle** means only
+past activity is recorded. Names come from claims, work logs, task creation, questions
+and completions on this project. Sessions using the same name share one card. The board
+cannot see processes outside its records or confirm that an agent is still running.
+
 ## What is where
 
 | Path | What |
