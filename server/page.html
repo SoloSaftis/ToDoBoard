@@ -385,9 +385,15 @@ button:disabled { opacity: .5; cursor: default; }
   <details class="add agents" id="agents">
     <summary>Agents <span id="agent-count" role="status">Loading…</span></summary>
     <dl class="status">
+      <dt>Last synced</dt><dd id="sync-clock" style="font-variant-numeric: tabular-nums">Connecting…</dd>
       <dt>Last update</dt><dd id="stamp">Loading…</dd>
       <dt>Now</dt><dd id="now">–</dd>
     </dl>
+    <div class="heading">
+      <button type="button" class="small" id="dispatch-toggle" disabled>Pause coordinator</button>
+      <label>Agent limit <select id="dispatch-limit" disabled></select></label>
+    </div>
+    <p class="hint" id="dispatch-info" role="status"></p>
     <p class="hint">Active agents have a current claim. Idle agents have no current assignment. Stopped means a claim expired or you stopped the agent on a task. Select a task to open it.</p>
     <label class="find">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
@@ -467,7 +473,7 @@ button:disabled { opacity: .5; cursor: default; }
   <main id="list">
     <div class="empty" id="state">Loading the task list…</div>
   </main>
-  <p class="foot">Drag the dots to move a task, or focus them and use ↑ and ↓. Press / to search. · ToDoBoard v1.5.0</p>
+  <p class="foot">Drag the dots to move a task, or focus them and use ↑ and ↓. Press / to search. · ToDoBoard v1.6.0</p>
   <p class="foot">Approve merges, publishing, email and purchases in chat.</p>
 </div>
 
@@ -526,7 +532,7 @@ button:disabled { opacity: .5; cursor: default; }
   function ownersJob(t) { return t.owner === "owner" || t.owner === "you"; }
   // What an agent could start right now.
   function readyForAgents(t) {
-    return !closed(t) && st(t.status) !== "waiting" && !ownersJob(t) && !(t.source === "owner" && !t.triaged) &&
+    return !closed(t) && (st(t.status) !== "waiting" || !!(t.decision && t.decision.blocking && t.decision.answer)) && !ownersJob(t) && !(t.source === "owner" && !t.triaged) &&
       !openQuestion(t) && !blockers(t).length && !liveClaim(t);
   }
   function sinceText(value) { var d = when(value); return d ? fmtDay.format(d) + " (" + ago(d) + ")" : ""; }
@@ -1065,7 +1071,45 @@ button:disabled { opacity: .5; cursor: default; }
     if (focused && selected) (restore || selected).focus({ preventScroll: true });
   }
 
+  function syncClock() {
+    var state = window.todoSync, clock = document.getElementById("sync-clock");
+    if (!state) return;
+    var live = state.online && Date.now() - state.last < 8000;
+    clock.replaceChildren(el("span", "live" + (live ? "" : " off")));
+    clock.appendChild(document.createTextNode((live ? "Live" : state.online ? "Delayed" : "Offline") +
+      (state.last ? " · " + new Date(state.last).toLocaleTimeString() : " · no sync yet")));
+  }
+  setInterval(syncClock, 1000);
+
+  var toggleDispatch = document.getElementById("dispatch-toggle");
+  var dispatchLimit = document.getElementById("dispatch-limit");
+  var dispatchInfo = document.getElementById("dispatch-info");
+  for (var limit = 1; limit <= 8; limit++) dispatchLimit.appendChild(el("option", null, String(limit)));
+  var dispatchSaving = false;
+  function paintCoordinator() {
+    var paused = !!(meta && meta.dispatchPaused);
+    toggleDispatch.textContent = paused ? "Resume coordinator" : "Pause coordinator";
+    dispatchLimit.value = String(meta && meta.dispatchLimit || 4);
+    toggleDispatch.disabled = dispatchLimit.disabled = !summaryReady || dispatchSaving;
+    dispatchInfo.textContent = paused ? "New assignments paused. Current tasks can finish." :
+      "Automatic assignment is on. Start queues a task for the next available worker. A connected worker is required.";
+  }
+  async function changeCoordinator(patch) {
+    if (!db || !summaryReady || dispatchSaving) return;
+    dispatchSaving = true; paintCoordinator();
+    var error = false;
+    try {
+      var doc = db.doc("meta/summary");
+      if (meta) await doc.update(patch); else await doc.set(patch);
+    } catch (_) { error = true; }
+    dispatchSaving = false; paintCoordinator();
+    if (error) dispatchInfo.textContent = "Could not save coordinator settings. Try again.";
+  }
+  toggleDispatch.addEventListener("click", function () { changeCoordinator({ dispatchPaused: !(meta && meta.dispatchPaused) }); });
+  dispatchLimit.addEventListener("change", function () { changeCoordinator({ dispatchLimit: Number(dispatchLimit.value) }); });
+
   function paintHeader() {
+    paintCoordinator(); syncClock();
     paintFlow(tasks || []);
     var n = { done: 0, in_progress: 0, waiting: 0, todo: 0, dropped: 0 }, total = 0, latest = null, latestRow = null;
     (tasks || []).forEach(function (t) {
@@ -1286,7 +1330,7 @@ button:disabled { opacity: .5; cursor: default; }
     }
     if (!closed(t) && needsYou(t) && !openQuestion(t)) {
       var did = el("button", "small", "I've done it"); did.type = "button";
-      did.addEventListener("click", function () { act("done-by-owner", { owner: "claude" }, "Done on my side.", "Thanks. The agent checks it and moves it on."); });
+      did.addEventListener("click", function () { act("done-by-owner", { owner: "claude", status: s0 === "waiting" ? "todo" : s0 }, "Done on my side.", "Thanks. The agent checks it and moves it on."); });
       box.appendChild(did);
     }
     if (!closed(t)) {
@@ -1335,6 +1379,25 @@ button:disabled { opacity: .5; cursor: default; }
   // A small labelled part of an open row ("Done when", "Files", ...).
   function fact(heading, content) {
     var box = el("div", "facts"); box.appendChild(el("h3", null, heading)); box.appendChild(content); return box;
+  }
+
+  function startControl(t) {
+    var button = el("button", "small", t.startRequested ? "Queued" : "Start");
+    button.type = "button";
+    button.disabled = !!t.startRequested;
+    button.title = t.startRequested ? "Waiting for an available agent" : "Request the next available agent";
+    button.setAttribute("aria-label", button.textContent + " task " + label(t));
+    button.addEventListener("click", async function (event) {
+      event.preventDefault(); event.stopPropagation();
+      button.disabled = true;
+      var ok = await write(t.id, { startRequested: true, $expect: {
+        $open: true, $unclaimed: true, status: t.status || null,
+        "decision.answer": t.decision && t.decision.answer || null,
+        "decision.question": t.decision && t.decision.question || null
+      } });
+      if (!ok) { button.disabled = false; button.textContent = "Retry start"; }
+    });
+    return button;
   }
 
   function taskNode(t) {
@@ -1404,6 +1467,7 @@ button:disabled { opacity: .5; cursor: default; }
       var sd = subs.filter(function (x) { return st(x.status) === "done"; }).length;
       title.appendChild(el("span", "sub-count", sd + " of " + subs.length + " steps"));
     }
+    if (readyForAgents(t)) title.appendChild(startControl(t));
     body.appendChild(title);
     if (t.note) body.appendChild(el("p", "note", String(t.note)));
     var times = el("p", "times");

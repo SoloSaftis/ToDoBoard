@@ -213,7 +213,7 @@ test('MCP server: lists its tools, works on its own project and refuses another'
     assert.equal(init.result.serverInfo.name, 'todoboard');
     child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
     const names = (await call('tools/list', {})).result.tools.map((t) => t.name);
-    assert.deepEqual(names, ['todo_inbox', 'todo_next', 'todo_list', 'todo_search', 'todo_get', 'todo_claim', 'todo_finish', 'todo_ask', 'todo_add', 'todo_update', 'todo_ack', 'todo_done', 'todo_coordinate', 'todo_projects']);
+    assert.deepEqual(names, ['todo_inbox', 'todo_wait', 'todo_next', 'todo_list', 'todo_search', 'todo_get', 'todo_claim', 'todo_finish', 'todo_ask', 'todo_add', 'todo_update', 'todo_ack', 'todo_done', 'todo_coordinate', 'todo_projects']);
     assert.ok(!names.some((name) => /delete/.test(name)));
 
     assert.match((await tool('todo_list', {})).content[0].text, /^001 todo/m);

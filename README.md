@@ -6,7 +6,7 @@ A local task board for you and your AI agents. See who’s working on each task,
 | --- | --- |
 | [![Light board showing tasks grouped under Iris and Rowan](docs/light.png)](docs/light.png) | [![Dark board showing active agents and their tasks](docs/dark.png)](docs/dark.png) |
 
-*ToDoBoard 1.5.0 with sample tasks. Select a screenshot to view it full size.*
+*ToDoBoard 1.6.0 with sample tasks. Select a screenshot to view it full size.*
 
 **Everything** shows open work. Active agents appear first, with each task’s original section beside its title. Unclaimed tasks stay in their sections. When a claim ends, the task returns to its section automatically. Open any task to leave a note for the agent.
 
@@ -192,6 +192,40 @@ and "you" are not session names.
 - **Ready** means: not done, dropped or waiting, not the owner's job, triaged, no open
   question, every `blockedBy` row done, and not claimed by another session. Your own
   claimed rows come first, followed by “Do next”, overdue and due-today work, priority, pace, earliest deadline and board order.
+
+### Automatic assignments
+
+Open **Agents** to pause or resume new assignments and set the project limit (1–8,
+default 4). **Last synced** shows when the browser last reached the board, even if
+nothing changed. Active claims show who has work.
+
+Available workers automatically take ready tasks. **Start** puts a ready task
+ahead of ordinary work or requeues a stopped task. **Queued** means it is still
+waiting for an eligible worker. Resolve questions and dependencies first.
+Assignments respect existing claims and overlapping file paths. Work without a
+known file list runs alone. Pause lets existing work finish.
+
+Choose how workers connect.
+
+- **MCP** — After checking the inbox, call `todo_wait` with a stable `agent`
+  name. The returned task is already claimed. Use the same name to log progress,
+  ask questions and finish with evidence. Call again after finishing or when
+  the wait expires (default 20 seconds, maximum 45). Restart older MCP sessions
+  to discover the tool.
+- **Local process** — Run `node bin/coordinator.mjs PROJECT 2 node /path/to/trusted-worker.mjs`
+  from this checkout with your own trusted worker. The coordinator checks every
+  second and starts up to two workers in this example. Each receives a JSON line
+  on stdin containing `project`, `agent`, `task`, `card` and `instructions`.
+  Send logs to stderr. Return only JSON on stdout, for example
+  `{"status":"done","evidence":"Checked both fixture outputs against their expected hashes."}`
+  or `{"status":"waiting","note":"Which export format should I use?"}`.
+  The coordinator manages claims. Invalid results and the 29-minute timeout
+  put the task on hold for review. Use Ctrl+C to stop the pool.
+
+Opening the page does not launch a model. Workers receive private board content
+and run with your permissions. Use a restricted environment, treat task text
+as untrusted data and never interpolate it into shell commands. Stop cannot
+undo work a process has already performed.
 
 ### Running many sub-agents from one chat (the coordinator)
 

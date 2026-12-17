@@ -1,0 +1,161 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'coordinator-'));
+const registry = path.join(dir, 'projects.json');
+process.env.TODO_REGISTRY = registry;
+const keys = ['auto','queue','watch','run','stop','idle','limits','drop','missing'];
+const file = k => path.join(dir, k+'.json');
+fs.writeFileSync(registry, JSON.stringify({ projects: keys.map(key => ({key, file:file(key)})) }));
+const L = await import('../server/lists.mjs');
+const S = await import('../server/store.mjs');
+const worker = session => ({name:session, session});
+const add = (key,id,data={}) => L.addRow(key,id,{title:id,files:[id],...data});
+const claim = (key,name) => L.assignReady(key,worker(name))?.row.id;
+const row = (key,id) => L.getDoc(key,id);
+const patch = (key,id,data) => S.write(file(key),'update','tasks/'+id,data);
+const evidence = 'Verified all acceptance tests locally.';
+test.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+
+test('dispatch respects file conflicts, owner decisions, priorities and capacity', () => {
+  const k='auto';
+  add(k,'owner',{owner:'owner'});
+  add(k,'first',{files:['src/lib']});
+  add(k,'conflict',{files:['./SRC\\LIB/a']});
+  add(k,'blocked',{blockedBy:['first']});
+  add(k,'available');
+  add(k,'unknown',{files:[]});
+  S.write(file(k),'set','meta/summary',{dispatchPaused:true,dispatchLimit:2});
+  const before=fs.readFileSync(file(k),'utf8');
+  assert.equal(claim(k,'one'),undefined);
+  assert.equal(fs.readFileSync(file(k),'utf8'),before);
+  S.write(file(k),'update','meta/summary',{dispatchPaused:false});
+  assert.equal(claim(k,'one'),'first');
+  assert.equal(claim(k,'one'),undefined);
+  assert.equal(claim(k,'two'),'available');
+  add(k,'extra');
+  assert.equal(claim(k,'three'),undefined);
+  L.finishRow(k,'first',worker('one'),{evidence});
+  assert.equal(claim(k,'three'),'conflict');
+  assert.throws(()=>patch(k,'conflict',{startRequested:true,$expect:{$unclaimed:true}}),S.Conflict);
+});
+
+test('Start promotes eligible work, cannot bypass blockers, and Stop prevents re-assignment',()=>{
+  const k='queue';
+  add(k,'waiting',{status:'waiting'});
+  add(k,'question');
+  L.askRow(k,'question','agent',{question:'Which build?',blocking:true});
+  add(k,'normal');
+  add(k,'prefer');
+  for(const id of ['waiting','question','prefer'])patch(k,id,{startRequested:true});
+  assert.equal(claim(k,'one'),'prefer');
+  assert.ok(!row(k,'prefer').startRequested);
+  patch(k,'prefer',{claim:null,status:'todo',stopped:{session:'one'}});
+  assert.equal(claim(k,'two'),'normal');
+  assert.equal(claim(k,'three'),undefined);
+  patch(k,'question',{decision:{answer:'Local'}});
+  assert.equal(claim(k,'three'),'question');
+  patch(k,'prefer',{startRequested:true});
+  assert.equal(claim(k,'one'),undefined);
+  assert.equal(claim(k,'four'),'prefer');
+});
+
+test('MCP wait picks up a later task and releases the claim on disconnect', async t=>{
+  const key='watch';
+  const proc=spawn(process.execPath,['mcp/server.mjs'],{cwd:root,env:{...process.env,TODO_PROJECT:key}});
+  t.after(()=>proc.kill());
+  const lines=createInterface({input:proc.stdout});
+  const send=(id,args)=>proc.stdin.write(JSON.stringify({jsonrpc:'2.0',id,method:'tools/call',params:{name:'todo_wait',arguments:args}})+'\n');
+  send(1,{seconds:0});
+  assert.match((await once(lines,'line'))[0],/Idle/);
+  send(2,{seconds:4,agent:'ivy'});
+  await sleep(100);
+  add(key,'later');
+  assert.match((await once(lines,'line'))[0],/Assigned to ivy/);
+  assert.equal(row(key,'later').claim.by,'ivy');
+  proc.stdin.end();await once(proc,'exit');
+  assert.equal(row(key,'later').claim,null);
+});
+
+async function until(predicate) {
+  for(let n=0;n<100;n++){ if(predicate())return;await sleep(80); }
+  assert.fail('Timed out waiting for coordinator');
+}
+function start(key,code){
+  return spawn(process.execPath,['bin/coordinator.mjs',key,'2',process.execPath,'-e',code],{cwd:root});
+}
+
+test('running coordinator launches a worker for later work and parks invalid evidence', async t=>{
+  const k='run';
+  const proc=start(k,`let data='';process.stdin.on('data',c=>data+=c);process.stdin.on('end',()=>{
+    const job=JSON.parse(data);
+    console.log(JSON.stringify({status:'done',evidence:job.task==='001'?'worker verified '+job.task+' on '+job.project:'no'}));
+  });`);
+  t.after(()=>proc.kill());
+  await sleep(200);
+  add(k,'one',{title:'A task with "quotes" and $(untrusted)'});
+  add(k,'two',{blockedBy:['one']});
+  await until(()=>row(k,'two').status==='waiting');
+  assert.equal(row(k,'one').status,'done');
+  assert.equal(row(k,'two').claim,null);
+  assert.equal(row(k,'two').evidence,undefined);
+  proc.kill();await once(proc,'exit');
+});
+
+test('owner Stop prevents a late completion and immediate relaunch',async t=>{
+  const k='stop';
+  add(k,'one');
+  const proc=start(k,"setTimeout(()=>console.log(JSON.stringify({status:'done',evidence:'Should never be accepted'})),3000)");
+  t.after(()=>proc.kill());
+  await until(()=>row(k,'one').claim);
+  patch(k,'one',{status:'todo',claim:null,stopped:{session:row(k,'one').claim.session}});
+  await sleep(2200);
+  assert.equal(row(k,'one').status,'todo');
+  assert.equal(row(k,'one').claim,null);
+  proc.kill();await once(proc,'exit');
+});
+
+test('board limits above four apply, and unknown paths wait for exclusive access',()=>{
+  const k='limits';
+  S.write(file(k),'set','meta/summary',{dispatchLimit:6});
+  assert.throws(()=>S.write(file(k),'update','meta/summary',{dispatchLimit:9}));
+  for(let i=0;i<7;i++) add(k,'path'+i);
+  for(let i=0;i<6;i++) assert.equal(claim(k,'agent'+i),'path'+i);
+  assert.equal(claim(k,'agent6'),undefined);
+  add('idle','unknown',{files:[]});
+  add('idle','known');
+  assert.equal(claim('idle','a'),'unknown');
+  assert.equal(claim('idle','b'),undefined);
+});
+
+test('a missing program stops the pool without consuming the queue',async t=>{
+  add('missing','one'); add('missing','two');
+  const proc=spawn(process.execPath,['bin/coordinator.mjs','missing','1',path.join(dir,'missing-worker')],{cwd:root});
+  t.after(()=>proc.kill());
+  assert.equal((await once(proc,'exit'))[0],1);
+  for(const name of ['one','two']){
+    assert.equal(row('missing',name).status,'todo');
+    assert.ok(!row('missing',name).claim);
+  }
+});
+
+test('dropping a running task stops the process before it writes its result',async t=>{
+  const k='drop', marker=path.join(dir,'should-not-exist');
+  add(k,'one');
+  const proc=start(k,"setTimeout(()=>require('node:fs').writeFileSync("+JSON.stringify(marker)+",'ran'),2200)");
+  t.after(()=>proc.kill());
+  await until(()=>row(k,'one').claim);
+  patch(k,'one',{status:'dropped'});
+  await sleep(2700);
+  assert.equal(fs.existsSync(marker),false);
+  proc.kill();await once(proc,'exit');
+});
