@@ -61,3 +61,12 @@ test('only errors use alert colors and only task creation uses blue', () => {
   assert.equal(css.match(/var\(--create\)/g)?.length, 1);
   assert.match(css, /#add-box \{ --accent: var\(--create\);/);
 });
+
+test('dark surfaces stay neutral and fields are lighter than cards and canvas', () => {
+  const themes = [...page.matchAll(/\{\s*--bg: (#\w+); --surface: (#\w+); --raised: (#\w+);/g)];
+  assert.equal(themes.length, 2);
+  for (const [, bg, card, field] of themes) {
+    for (const color of [bg, card, field]) assert.match(color, /^#([0-9a-f]{2})\1\1$/);
+    assert.ok(bg < card && card < field);
+  }
+});

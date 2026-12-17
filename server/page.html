@@ -40,20 +40,20 @@
    decision buttons and notes. State is shown by shape (box) + pill, not colour alone. */
 :root {
   color-scheme: light; accent-color: var(--accent);
-  --bg: #eff4f0; --surface: #ffffff; --raised: #f7faf8; --line: #c5d2c9; --fg: #0c1812; --muted: #43574c;
-  --bar-active: #f59a08; --done: var(--accent); --progress: #994900; --todo: #6a8073; --accent: #00763d; --create: #064fe5; --on-accent: #ffffff;
-  --track: #d6e2d9; --alert: #ad2539;
+  --bg: #f6f5f1; --surface: #ffffff; --raised: #faf9f6; --line: #dedbd3; --fg: #24231f; --muted: #665f56;
+  --bar-active: #f59a08; --done: var(--accent); --progress: #994900; --todo: #888277; --accent: #00763d; --create: #064fe5; --on-accent: #ffffff;
+  --track: #e7e4dd; --alert: #ad2539;
   --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
   --body: Inter, "Segoe UI", system-ui, sans-serif;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-  --bg: #090f0c; --surface: #111c16; --raised: #18271f; --line: #344d3e; --fg: #f9fffb; --muted: #b1c9ba;
-  --bar-active: #ffb329; --done: var(--accent); --progress: #ffb329; --todo: #91ab9b; --accent: #00ed80; --create: #649fff; --on-accent: #03130b;
-  --track: #293e32; --alert: #ff939e; color-scheme: dark } }
+  --bg: #161616; --surface: #232323; --raised: #303030; --line: #484848; --fg: #fafafa; --muted: #c2c2c2;
+  --bar-active: #ffb329; --done: var(--accent); --progress: #ffb329; --todo: #a3a3a3; --accent: #00ed80; --create: #649fff; --on-accent: #101010;
+  --track: #393939; --alert: #ff939e; color-scheme: dark } }
 :root[data-theme="dark"] {
-  --bg: #090f0c; --surface: #111c16; --raised: #18271f; --line: #344d3e; --fg: #f9fffb; --muted: #b1c9ba;
-  --bar-active: #ffb329; --done: var(--accent); --progress: #ffb329; --todo: #91ab9b; --accent: #00ed80; --create: #649fff; --on-accent: #03130b;
-  --track: #293e32; --alert: #ff939e; color-scheme: dark }
+  --bg: #161616; --surface: #232323; --raised: #303030; --line: #484848; --fg: #fafafa; --muted: #c2c2c2;
+  --bar-active: #ffb329; --done: var(--accent); --progress: #ffb329; --todo: #a3a3a3; --accent: #00ed80; --create: #649fff; --on-accent: #101010;
+  --track: #393939; --alert: #ff939e; color-scheme: dark }
 a { color: var(--accent); }
 ::selection { background: var(--accent); color: var(--on-accent); }
 .heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; }
@@ -300,7 +300,7 @@ button.recommended { border-color: var(--accent); }
   <main id="list">
     <div class="empty" id="state">Loading the task list…</div>
   </main>
-  <p class="foot">Drag the dots or use the arrow keys to move tasks between sections. Agents are grouped by active claims. · ToDoBoard v1.2.0</p>
+  <p class="foot">Drag the dots or use the arrow keys to move tasks between sections. Agents are grouped by active claims. · ToDoBoard v1.2.1</p>
   <p class="foot">Approvals for merging to main, publishing, real email and purchases are given in the chat, not here.</p>
 </div>
 
