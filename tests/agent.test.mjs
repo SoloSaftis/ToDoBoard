@@ -341,7 +341,7 @@ test('MCP: no writes from a folder that belongs to no list; a stopped session is
     assert.equal(row(k, 'a').note, undefined);
 
     assert.match((await one.tool('todo_claim', { row: '001', by: 'dave' })).text, /claimed by dave/);
-    // The owner presses "Stop Claude on this task" on the page.
+    // The owner presses "Stop the agent on this task" on the page.
     S.write(fileOf(k), 'update', 'tasks/a', { claim: null, status: 'todo', ownerAction: { what: 'released', at: new Date().toISOString(), seen: false } });
     assert.match((await one.tool('todo_update', { row: '001', log: 'still going' })).text, /owner stopped you/);
   } finally { stray.kill(); one.child.kill(); }
@@ -736,7 +736,7 @@ test('MCP: built-in names, look-alike owner names, frozen closed rows, rows the 
     assert.equal(row(k, 'a').claim, null);
   } finally { one.child.kill(); }
   const page = fs.readFileSync(path.join(ROOT, 'server', 'page.html'), 'utf8');
-  assert.ok(page.includes('byName = Object.create(null)') && page.includes('seen = Object.create(null)'));
+  assert.ok(page.includes('groups = new Map()') && page.includes('seen = Object.create(null)'));
   assert.ok(!page.includes('"claim.until"'));
 });
 

@@ -14,7 +14,7 @@ const LISTS = [
 test('a button per registered list; pressing one asks the session to open it in the app', async ($, on) => {
   const sent: string[] = []
   // The registry answers for the folder; the server is not started in a test.
-  on('process.run', () => ({ value: { exitCode: 0, stdout: JSON.stringify(LISTS), stderr: '' } }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: JSON.stringify(LISTS), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
   on('process.spawn', async function* () {
     return { value: { code: 0, signal: null } }
   })
@@ -25,8 +25,8 @@ test('a button per registered list; pressing one asks the session to open it in 
     return { drop: 'captured by the test' }
   })
 
-  await $.session.start({ cwd: 'C:/Dev/Alpha' })
-  const ui = await $.ui.mount({ ...BAND, props: { hasSurvey: false, isCollapsed: false } })
+  await $.session.start({ cwd: 'C:/Dev/Alpha', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 80, scroll: { offset: 0, bodyRows: 10 }, view: {} } })
   await ui.press({ key: 'open-alpha' })
   await ui.press({ key: 'open-beta' })
 

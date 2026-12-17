@@ -59,5 +59,5 @@ test('only errors use alert colors and only task creation uses blue', () => {
     '.msg.err { color: var(--alert); }'
   ]);
   assert.equal(css.match(/var\(--create\)/g)?.length, 1);
-  assert.match(css, /\.add \{ --accent: var\(--create\);/);
+  assert.match(css, /#add-box \{ --accent: var\(--create\);/);
 });
