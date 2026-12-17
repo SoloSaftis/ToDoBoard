@@ -130,3 +130,13 @@ test('built-in names are safe as agents and sections', async () => {
     { id: 'c', section: 'constructor', claim: { by: '__proto__', until: 120000 } }]);
   assert.deepEqual(get('list').all.filter(n => n.dataset.id).map(n => n.dataset.id), ['c', 'a', 'b']);
 });
+
+test('the bar counts completed, in-progress and other open steps separately', async () => {
+  const { get, send } = await board();
+  send(['done','waiting','todo','in_progress','dropped'].map(status => ({ id: status, status })));
+  assert.equal(get('bar-d').style.width, '25%');
+  assert.equal(get('bar-p').style.width, '25%');
+  assert.equal(get('bar-open').style.width, '50%');
+  send([{ id: 'skip', status: 'dropped', subtasks: [{ status: 'done' }] }]);
+  for (const id of ['bar-d', 'bar-p', 'bar-open']) assert.equal(get(id).style.width, '0');
+});

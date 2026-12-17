@@ -53,13 +53,18 @@ test('appearance controls work with browser storage disabled', () => {
   tab.check('light');
 });
 
-test('only errors use alert colors and only task creation uses blue', () => {
+test('only errors use alert colors and only finished work uses pine green', () => {
   const css = page.split('<style>')[1].split('</style>')[0];
   assert.deepEqual(css.split('\n').filter(line => line.includes('var(--alert)')), [
     '.msg.err { color: var(--alert); }'
   ]);
-  assert.equal(css.match(/var\(--create\)/g)?.length, 1);
-  assert.match(css, /#add-box \{ --accent: var\(--create\);/);
+  const selectors = token => css.split('\n').filter(line => line.includes('var(--' + token + ')'))
+    .map(line => line.split(' {')[0]);
+  assert.deepEqual(selectors('create'), ['#add-box']);
+  assert.equal(css.match(/--accent: var\(--fg\)/g)?.length, 3);
+  assert.deepEqual(selectors('done'), ['.bar .d', '.box.done', '.pill.done']);
+  assert.deepEqual(selectors('progress'), ['.box.in_progress', '.box.in_progress::after', '.pill.in_progress']);
+  assert.deepEqual(selectors('bar-active'), ['.bar .p']);
 });
 
 test('dark surfaces stay neutral and fields are lighter than cards and canvas', () => {
