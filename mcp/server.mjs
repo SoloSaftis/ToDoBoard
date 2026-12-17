@@ -13,14 +13,15 @@
 // identity for claims: "session-<pid>" until the session names itself with `by`.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
 import readline from 'node:readline';
 import {
-  ACK_KINDS, ackPatch, addRow, askRow, boardLine, cardOf, claimRow, coordinate, findRow, finishRow, markDone, getDoc, holds, inboxLines, lastOwnerNote, listLines, searchLines, liveClaim,
+  ACK_KINDS, assignReady, ackPatch, addRow, askRow, boardLine, cardOf, claimRow, coordinate, findRow, finishRow, markDone, getDoc, holds, inboxLines, lastOwnerNote, listLines, searchLines, liveClaim,
   nameOf, numberOf, pad, projectsFor, readyRows, releaseAll, releaseRow, rowsOf, updateRow,
 } from '../server/lists.mjs';
 import { config, findList } from '../server/store.mjs';
 
-const VERSION = '1.5.0';
+const VERSION = '1.6.0';
 const CWD = process.env.TODO_CWD || process.cwd();
 let me = process.env.TODO_SESSION || null;
 // This process's own id on its claims: they belong to this session whatever it calls itself,
@@ -142,6 +143,27 @@ const TOOLS = [
       return [owner.length ? owner.join('\n') : 'Nothing new from the owner.', boardLine(rows, by),
         next ? `Ready next: ${numberOf(next)} ${next.title} (todo_next shows it in full and can claim it)` : 'Nothing is ready: everything open is blocked, claimed or waiting on the owner.'].join('\n');
     } },
+  { name: 'todo_wait', description: 'Join the automatic coordinator as one available agent. Wait for a safe ready task, claim it and return its card. Reuse the same agent name for updates and finish. If idle, call again while assigned to monitor. No command is executed.',
+    inputSchema: object({ project: PROJECT, agent: AGENT, by: BY,
+      seconds: { type: 'integer', minimum: 0, maximum: 45, description: 'Wait up to this many seconds (default 20).' },
+      effort: { type: 'string', enum: ['low','medium','high'] } }),
+    run: async (a, signal) => {
+      const by = who(a);
+      const deadline = Date.now() + (a.seconds ?? 20) * 1000;
+      do {
+        signal.throwIfAborted();
+        const assignment = assignReady(project(a, true), by, { effort: a.effort });
+        if (assignment) {
+          const { row, rows } = assignment;
+          held.add(mine(by, row.id));
+          remember(row, by);
+          return 'Assigned to ' + by.name + '. Already claimed.\n' + cardOf(row, rows);
+        }
+        const left = deadline - Date.now();
+        if (left <= 0) return 'Idle. No eligible assignment. Check the inbox before waiting again.';
+        await delay(Math.min(left, 1000), undefined, { signal });
+      } while (true);
+    } },
   { name: 'todo_next', description: 'The best row to work on now and everything needed to start: acceptance checks, verify command, files, steps, owner notes, last log lines. Skips rows that are blocked, claimed by another session, waiting on the owner or untriaged. With claim:true it also claims the row (atomic), so no other session takes it.',
     inputSchema: object({ agent: AGENT, project: PROJECT, by: BY, effort: { type: 'string', enum: ['low','medium','high'], description: 'Only pick work routed to this effort level.' }, claim: { type: 'boolean', description: 'Claim the row in the same call (recommended when you start on it).' }, count: { type: 'integer', minimum: 1, maximum: 10, description: 'How many ready rows to list (default 1; more show as one line each).' } }),
     run: (a) => {
@@ -244,6 +266,7 @@ const TOOLS = [
 
 const INSTRUCTIONS = [
   'ToDoBoard is an agentic board. Claude sessions do the work on it themselves, from start to finish, without waiting to be told each step; the owner sets scope and order on the page and answers only what is put in front of them.',
+  'When asked to monitor automatically, use todo_wait with a stable agent name. Work only the assigned row, log progress, finish with evidence, then check the inbox and wait again.',
   'Work loop for every session: todo_inbox (act on the owner\'s items first, then todo_ack them) -> todo_next claim:true -> do the work, todo_update with a log line at each milestone -> run the row\'s verify -> todo_finish with evidence -> back to todo_inbox. Keep going until nothing is ready.',
   'When the owner asks you to run the board (or the list has several ready rows), be the coordinator (the todo-run skill has the steps): call todo_coordinate, start one background sub-agent per START NOW brief (subagent_type todo-worker; each passes agent:"t<number>" on every call), put FOR YOU in front of the owner in plain words, have todo-reviewer check every changed row before it is committed, and call todo_coordinate again each time a sub-agent reports back, until nothing is ready and nothing waits.',
   'The agent team on this PC: todo-scout (maps files, acceptance and verify for a row), todo-architect (splits a large row into rows), todo-worker (does one row), todo-test-engineer (independent tests), todo-reviewer (independent PASS/FAIL gate), todo-security-reviewer.',
@@ -268,7 +291,12 @@ const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
 const reply = (id, result) => send({ jsonrpc: '2.0', id, result });
 const refuse = (id, code, message) => send({ jsonrpc: '2.0', id, error: { code, message } });
 
+const waiting = new Map();
 function handle(message) {
+  if (message.method === 'notifications/cancelled' && message.id == null) {
+    waiting.get(message.params?.requestId)?.abort();
+    return;
+  }
   const { id, method, params } = message;
   if (id === undefined || id === null) return undefined; // a notification: never answered, nothing runs
   if (method === 'initialize') {
@@ -290,6 +318,15 @@ function handle(message) {
     const wrong = unknown.length ? [] : Object.entries(args).filter(([k, v]) => !fits(tool.inputSchema.properties[k], v)).map(([k]) => `${k} (${tool.inputSchema.properties[k].type})`);
     if (wrong.length) return reply(id, { content: [{ type: 'text', text: `Refused: wrong type for ${wrong.join(', ')}.` }], isError: true });
     if (unknown.length) return reply(id, { content: [{ type: 'text', text: `Refused: ${tool.name} does not take ${unknown.join(', ')}. It takes: ${Object.keys(tool.inputSchema.properties).join(', ')}.` }], isError: true });
+    if (tool.name === 'todo_wait') {
+      if (waiting.size >= 32 || waiting.has(id)) return refuse(id, -32600, 'Too many waits or duplicate request');
+      const controller = new AbortController();
+      waiting.set(id, controller);
+      tool.run(args, controller.signal).then(text => reply(id, { content: [{ type: 'text', text }] }),
+        error => { if (!controller.signal.aborted) reply(id, { isError: true, content: [{ type: 'text', text: 'Refused: ' + error.message }] }); })
+        .finally(() => waiting.delete(id));
+      return;
+    }
     try {
       return reply(id, { content: [{ type: 'text', text: String(tool.run(params.arguments ?? {})) }] });
     } catch (error) {

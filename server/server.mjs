@@ -20,11 +20,21 @@ const adapter = (key) => `<script>
   var base = "/api/${key}", docs = {}, seen = null, listeners = [], loaded = false;
   function snap(p) { var body = docs[p]; return { id: p.split("/").pop(), exists: !!body, data: function () { return body ? JSON.parse(JSON.stringify(body)) : undefined; }, metadata: { fromCache: false, hasPendingWrites: false } }; }
   function fire() { listeners.forEach(function (f) { try { f(); } catch (e) {} }); }
+  var sequence = 0, applied = 0;
   function pull() {
+    var request = ++sequence;
     return fetch(base + "/state" + (seen ? "?since=" + encodeURIComponent(seen) : ""), { cache: "no-store" }).then(function (r) {
-      if (r.status === 204) return;
-      return r.json().then(function (s) { docs = s.docs; seen = s.version; loaded = true; fire(); });
-    }).catch(function () {});
+      if (!r.ok) throw new Error("Board unavailable");
+      return r.status === 204 ? null : r.json();
+    }).then(function (state) {
+      if (request < applied) return;
+      if (state && (!state.docs || typeof state.docs !== "object")) throw new Error("Invalid board");
+      applied = request;
+      window.todoSync = { last: Date.now(), online: true };
+      if (state) { docs = state.docs; seen = state.version; loaded = true; fire(); }
+    }).catch(function () {
+      if (request >= applied) window.todoSync = { last: window.todoSync?.last, online: false };
+    });
   }
   function send(op, p, data) {
     return fetch(base + "/write", { method: "POST", headers: { "content-type": "application/json", "x-todo": "1" }, body: JSON.stringify({ op: op, path: p, data: data }) })

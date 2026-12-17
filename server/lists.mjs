@@ -145,6 +145,7 @@ export function readyRows(rows, by, at = Date.now(), effort) {
       return { row, index, due, date: date || '9999-12-31', pace };
     })
     .sort((a, b) => mine(a.row) - mine(b.row)
+      || Number(Boolean(b.row.startRequested)) - Number(Boolean(a.row.startRequested))
       || (a.row.doNext ? 0 : 1) - (b.row.doNext ? 0 : 1)
       || a.due - b.due
       || (PRIORITY_RANK[a.row.priority] ?? 2) - (PRIORITY_RANK[b.row.priority] ?? 2)
@@ -495,18 +496,20 @@ function onRow(key, ref, change) {
     if (!row) throw new Error(`No row ${ref}`);
     const doc = data.docs[docPath(row.id)];
     const stamp = now();
-    const reply = change(doc, row, rows, stamp);
+    const reply = change(doc, row, rows, stamp, data);
     doc.updatedAt = stamp;
     return reply;
   });
 }
 
 /// Claim a row for `by` (or renew the claim). Refused when another session holds it or the row is not ready.
-export function claimRow(key, ref, by, { minutes = LEASE_MINUTES, note, effort } = {}) {
+export function claimRow(key, ref, by, { minutes = LEASE_MINUTES, note, effort, dispatch } = {}) {
   if (!nameOf(by)) throw new Error('A claim needs a session name (by)');
   cap(note, 1000, 'The note');
   const lease = Math.min(Math.max(Number(minutes) || LEASE_MINUTES, 5), 240);
-  return onRow(key, ref, (doc, row, rows, stamp) => {
+  return onRow(key, ref, (doc, row, rows, stamp, data) => {
+    // Recheck the selected task under the same file lock as the claim.
+    if (dispatch && dispatch(data, rows)?.id !== row.id) throw new AssignmentChanged();
     if (effort && effortFor(row) !== effort) throw new Error('Agent effort changed. Pick again.');
     const why = notReady(row, rows, by, Date.parse(stamp));
     if (why) throw new Error(`${numberOf(row)} cannot be claimed: ${why}`);
@@ -519,6 +522,8 @@ export function claimRow(key, ref, by, { minutes = LEASE_MINUTES, note, effort }
     if (sessionOf(by)) doc.claim.session = String(sessionOf(by));
     if (doc.status === 'todo' || answeredBlock(doc)) doc.status = 'in_progress';
     if (!doc.startedAt) doc.startedAt = stamp;
+    if (isObject(stopped)) stopped.resumed = true;
+    if (doc.startRequested) delete doc.startRequested;
     if (!held) appendLog(doc, by, note || 'claimed', stamp);
     else if (note) appendLog(doc, by, note, stamp);
     return { row: { ...row, ...doc }, rows, renewed: Boolean(held) };
@@ -526,12 +531,13 @@ export function claimRow(key, ref, by, { minutes = LEASE_MINUTES, note, effort }
 }
 
 /// Give a row back. The handoff note says where the work stands, for the next session.
-export function releaseRow(key, ref, by, { note, status } = {}) {
+export function releaseRow(key, ref, by, { note, status, requireClaim = false } = {}) {
   cap(note, 1000, 'The handoff note');
   return onRow(key, ref, (doc, row, rows, stamp) => {
     if (isClosed(doc)) throw new Error(`${numberOf(row)} is ${doc.status}; there is nothing to release`);
-    guard(doc, row, by, stamp, 'release');
+    if (!guard(doc, row, by, stamp, 'release') && requireClaim) throw new Error('Claim expired.');
     doc.claim = null;
+    if (status === 'waiting' && doc.decision?.answer) doc.decision.blocking = false;
     if (status) doc.status = status;
     else if (doc.status === 'in_progress') doc.status = 'todo';
     appendLog(doc, by, `released${note ? `: ${note}` : ''}`, stamp);
@@ -563,7 +569,7 @@ export function releaseAll(key, by, note = 'session ended without releasing it')
 
 /// Mark a row done. Needs evidence (what was run or checked and what it showed); refused with
 /// open steps or an open question. Says which rows this unblocks.
-export function finishRow(key, ref, by, { evidence, prUrl, pr } = {}) {
+export function finishRow(key, ref, by, { evidence, prUrl, pr, requireClaim = false } = {}) {
   if (typeof evidence !== 'string') throw new Error('Done needs evidence as text: what you ran or checked and what it showed.');
   const text = cap(evidence.trim(), 4000, 'The evidence');
   if (prUrl !== undefined && !(typeof prUrl === 'string' && prUrl.length <= 500 && /^https:\/\//.test(prUrl))) throw new Error('prUrl must be an https:// address');
@@ -571,7 +577,7 @@ export function finishRow(key, ref, by, { evidence, prUrl, pr } = {}) {
   if (text.length < MIN_EVIDENCE) throw new Error('Done needs evidence: say what you ran or checked and what it showed (for example "node --test: 41 pass, 0 fail; opened the page and the row shows the claim").');
   return onRow(key, ref, (doc, row, rows, stamp) => {
     if (isClosed(doc)) throw new Error(`${numberOf(row)} is already ${doc.status}`);
-    guard(doc, row, by, stamp, 'finish');
+    if (!guard(doc, row, by, stamp, 'finish') && requireClaim) throw new Error('Claim expired.');
     if (ownersJob(doc)) throw new Error(`${numberOf(row)} is the owner's to do; the owner marks it on the page`);
     if (doc.source === 'owner' && !doc.triaged) throw new Error(`${numberOf(row)} is not triaged yet; read it in todo_inbox first`);
     if (doc.status === 'waiting' && !answeredBlock(doc)) throw new Error(`${numberOf(row)} is waiting; it cannot be finished while it waits`);
@@ -698,23 +704,60 @@ export function cleanupBoard(key) {
 
 /// Ready rows nobody holds, best first, each with a brief the top chat gives one sub-agent.
 /// The sub-agent's name is its task number ("t012"); it passes it as `agent` on every call.
-export function briefsFor(rows, { max = 4, label = 'the to-do list', key = 'list' } = {}) {
+class AssignmentChanged extends Error {}
+
+/// Automatic workers can take one row at a time. Manual claims count against
+/// the limit. A stopped task stays out of the queue until Start or an explicit new claim.
+export function assignReady(key, by, { effort, limit = 8 } = {}) {
+  if (!sessionOf(by)) throw new Error('Automatic assignments require a session.');
+  if (!Number.isInteger(limit) || limit < 1 || limit > 8) throw new Error('Invalid agent limit.');
+  const select = (data, rows) => {
+    const meta = data.docs['meta/summary'];
+    if (meta?.dispatchPaused === true) return;
+    const cap = Number.isInteger(meta?.dispatchLimit) ? Math.max(1, Math.min(8, meta.dispatchLimit)) : 4;
+    const busy = rows.filter(r => !isClosed(r) && liveClaim(r));
+    if (busy.length >= Math.min(limit, cap) || busy.some(r => holds(r.claim, by))) return;
+    const eligible = r => (!r.stopped || r.stopped.resumed || r.startRequested)
+      && r.stopped?.session !== sessionOf(by);
+    return candidates(rows, 1, effort, eligible, true)[0];
+  };
+  // Avoid rewriting an idle board on every poll.
+  const { data, rows } = rowsOf(key);
+  const next = select(data, rows);
+  if (!next) return null;
+  try {
+    return claimRow(key, next.id, by, { effort, dispatch: select, note: 'assigned by coordinator' });
+  } catch (err) {
+    if (err instanceof AssignmentChanged) return null;
+    throw err;
+  }
+}
+
+function candidates(rows, max, effort, eligible = () => true, exclusive = false) {
   const nobody = { name: 'coordinator', session: 'coordinator' };
   // Sub-agents run side by side only on rows that touch different files (rows without files are
   // taken one at a time), so they never edit the same file at once.
   const filesOf = (row) => (Array.isArray(row.files) ? row.files : [])
-    .map((f) => String(f).replace(/\\/g, '/').toLowerCase().replace(/^(\.\/)+/, '').replace(/\/+$/, '')).filter(Boolean);
+    .map((f) => String(f).trim().replace(/\\/g, '/').toLowerCase().replace(/\/{2,}/g, '/').replace(/\/\.\//g, '/').replace(/^(\.\/)+/, '').replace(/\/+$/, '')).filter(Boolean);
+  const uncertain = f => f === '.' || f.split('/').includes('..') || /[*?]/.test(f);
   const overlaps = (a, b) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
   const busy = new Set(rows.filter((r) => !isClosed(r) && liveClaim(r)).flatMap(filesOf));
   let unknownTaken = rows.some((r) => !isClosed(r) && liveClaim(r) && !filesOf(r).length);
   const picked = [];
-  for (const row of readyRows(rows, nobody).filter((r) => !liveClaim(r))) {
+  const ready = readyRows(rows, nobody, Date.now(), effort).filter(r => !liveClaim(r) && eligible(r));
+  for (const row of ready) {
     if (picked.length >= max) break;
     const files = filesOf(row);
+    if (exclusive && (unknownTaken || [...busy].some(uncertain) || ((!files.length || files.some(uncertain)) && busy.size))) continue;
     if (!files.length) { if (unknownTaken) continue; unknownTaken = true; } else if (files.some((f) => [...busy].some((b) => overlaps(f, b)))) continue;
     files.forEach((f) => busy.add(f));
     picked.push(row);
   }
+  return picked;
+}
+
+export function briefsFor(rows, { max = 4, label = 'the to-do list', key = 'list' } = {}) {
+  const picked = candidates(rows, max);
   const cli = `node "${HERE.split('\\').join('/').replace(/\/server$/, '')}/bin/todo.mjs" ${key}`;
   return picked.map((row) => {
     const no = numberOf(row);

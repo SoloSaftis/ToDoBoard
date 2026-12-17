@@ -212,6 +212,9 @@ export function writeInto(data, op, docPath, body) {
   checkKeys(body);
   const { $expect: expect, $append: append, ...rest } = body;
   if (docPath === 'meta/summary') {
+    if ('dispatchLimit' in rest && (!Number.isInteger(rest.dispatchLimit) || rest.dispatchLimit < 1 || rest.dispatchLimit > 8))
+      throw new Error('Agent limit must be between one and eight.');
+    if ('dispatchPaused' in rest && typeof rest.dispatchPaused !== 'boolean') throw new Error('Invalid pause setting.');
     if (isObject(append) && Object.hasOwn(append, 'release')) throw new Error('A release cannot be appended.');
     if (Object.hasOwn(rest, 'release')) checkRelease(rest.release, data.docs);
   }
@@ -232,6 +235,10 @@ export function writeInto(data, op, docPath, body) {
     if (!doc) throw new Error(`No document ${docPath} to update`);
     if (isObject(expect)) {
       for (const [key, want] of Object.entries(expect)) {
+        if (key === '$unclaimed') {
+          if (want && doc.claim?.by && Date.parse(doc.claim.until) > Date.now()) throw new Conflict('Already claimed');
+          continue;
+        }
         if (key === '$open') {
           if (want && (doc.status === 'done' || doc.status === 'dropped')) throw new Conflict(`${docPath} is ${doc.status} now`);
           continue;
