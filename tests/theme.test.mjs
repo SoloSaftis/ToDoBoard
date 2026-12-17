@@ -52,3 +52,12 @@ test('appearance controls work with browser storage disabled', () => {
   tab.select('light');
   tab.check('light');
 });
+
+test('only errors use alert colors and only task creation uses blue', () => {
+  const css = page.split('<style>')[1].split('</style>')[0];
+  assert.deepEqual(css.split('\n').filter(line => line.includes('var(--alert)')), [
+    '.msg.err { color: var(--alert); }'
+  ]);
+  assert.equal(css.match(/var\(--create\)/g)?.length, 1);
+  assert.match(css, /\.add \{ --accent: var\(--create\);/);
+});
