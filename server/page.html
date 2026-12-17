@@ -288,7 +288,7 @@ button.recommended { border-color: var(--accent); }
   }
   function ownersJob(t) { return t.owner === "owner" || t.owner === "you"; }
   // What a Claude session could start right now.
-  function readyForClaude(t) {
+  function readyForAgents(t) {
     return !closed(t) && st(t.status) !== "waiting" && !ownersJob(t) && !(t.source === "owner" && !t.triaged) &&
       !openQuestion(t) && !blockers(t).length && !liveClaim(t);
   }
@@ -365,7 +365,7 @@ button.recommended { border-color: var(--accent); }
     }
     done.then(paint, paint);
   }
-  var FILTERS = [["all", "Everything"], ["new", "Changed since your last visit"], ["you", "Waiting on you"], ["active", "In progress"], ["inbox", "Inbox"], ["ready", "Ready for Claude"], ["blocked", "Blocked"], ["open", "Not finished"]];
+  var FILTERS = [["all", "Everything"], ["new", "Changed since your last visit"], ["you", "Waiting on you"], ["active", "In progress"], ["inbox", "Inbox"], ["ready", "Ready for agents"], ["blocked", "Blocked"], ["open", "Not finished"]];
   var list = document.getElementById("list");
   var db = null, tasks = null, meta = null, filter = "all", open = {}, drafts = Object.create(null);
   try { open = JSON.parse(localStorage.getItem("uv-todo-open") || "{}"); } catch (e) {}
@@ -402,7 +402,7 @@ button.recommended { border-color: var(--accent); }
     if (filter === "you") return needsYou(t) && !closed(t);
     if (filter === "active") return s === "in_progress";
     if (filter === "inbox") return isInbox(t);
-    if (filter === "ready") return readyForClaude(t);
+    if (filter === "ready") return readyForAgents(t);
     if (filter === "blocked") return !closed(t) && blockers(t).length > 0;
     if (filter === "open") return !closed(t);
     return true;
