@@ -6,11 +6,19 @@ A local task board for you and your AI agents. See who’s working on each task,
 | --- | --- |
 | [![Light board showing tasks grouped under Iris and Rowan](docs/light.png)](docs/light.png) | [![Dark board showing active agents and their tasks](docs/dark.png)](docs/dark.png) |
 
-*ToDoBoard 1.3.0 with sample tasks. Select a screenshot to view it full size.*
+*ToDoBoard 1.4.0 with sample tasks. Select a screenshot to view it full size.*
 
 **Everything** shows open work. Active agents appear first, with each task’s original section beside its title. Unclaimed tasks stay in their sections. When a claim ends, the task returns to its section automatically. Open any task to leave a note for the agent.
 
 Agents use MCP or the command line to claim tasks, log progress and attach evidence. The browser updates within two seconds. Switch between System, Light and Dark in the header. Your browser remembers the choice.
+
+Expand **Agents** to search by name, status, task title, ID or number. Try `active wifi` to combine terms. Press **Esc** in that field to reset the roster without changing your task filters.
+
+**Task flow** shows the share of tasks at each stage. Select a stage to open its tasks. The top bar counts individual steps. Both exclude dropped work.
+
+Set **Deadline**, **Priority**, **Pace** and **Agent effort** when adding a task or expanding an existing one. Dates use the board computer’s local calendar. Fast work takes precedence over normal and relaxed work within the same deadline group and priority. Pace changes queue order. It does not change CPU speed or start extra processes.
+
+**Auto** routes small wording edits to Low, broader changes and sensitive tasks such as firmware or security to High, and other tasks to Medium. Override the level on any open task. A worker can request its queue with `todo_next` using `{"effort":"high","claim":true}` or the CLI option `--effort high`. The coordinator includes the level in each brief. Your agent runner controls model selection and execution.
 
 Press **/** to search and **Esc** to clear the search or close a draft. [Read the interaction review](docs/interaction.md).
 
@@ -57,7 +65,7 @@ cannot see processes outside its records or confirm that an agent is still runni
 | `bin/todo.mjs` | The command-line tool. |
 | `addon/` | The Claude app add-on that draws the button; `install.mjs` copies it to `~/.claude/skills/todo-button`. |
 | `agents/`, `skills/` | The agent team and the workflow skills; `install.mjs` copies them to `~/.claude/agents` and `~/.claude/skills` for every project. |
-| `mcp/server.mjs` | The same lists as thirteen `todo_*` tools for Claude sessions (MCP server). |
+| `mcp/server.mjs` | The same lists as fourteen `todo_*` tools for Claude sessions (MCP server). |
 | `tests/` | `node --test tests/` |
 
 A project's own details live in that project: its list file (rows, order, priority, notes,
@@ -68,12 +76,13 @@ decisions) and nothing else. ToDoBoard itself holds no project data.
 ```
 node server/server.mjs                      start the page server (the add-on does this for you)
 node bin/todo.mjs projects                  every registered list and its address
+node bin/todo.mjs <key> search "wifi antenna" [--section Now] [--all]
 node bin/todo.mjs <key> list [--all]        open rows, in order (--all: done and dropped too)
 node bin/todo.mjs <key> inbox [--json]      what you added, answered, noted or moved on the page
 node bin/todo.mjs <key> ack <row> [--only new,answer,note,action,moved]   mark that row's inbox items handled
 node bin/todo.mjs <key> done <row>... [--version 1.4.0] [--note "..."]    finish rows in one write at a release
 node bin/todo.mjs <key> coordinate [--max 4]   the coordinator's report and one brief per ready row
-node bin/todo.mjs <key> next --by <s> [--claim]          the best ready row, in full
+node bin/todo.mjs <key> next --by <s> [--claim] [--effort low|medium|high]          the best ready row, in full
 node bin/todo.mjs <key> get <row>                        one row as a card (--json: raw)
 node bin/todo.mjs <key> claim <row> --by <s> [--note "..."] [--minutes 30]
 node bin/todo.mjs <key> release <row> --by <s> --note "where it stands"
@@ -108,6 +117,7 @@ damage another project's list by mistake. It loads when a session starts.
 |---|---|
 | `todo_inbox` | Start here: what the owner did on the page and nobody has handled, the board in one line, the best ready row. |
 | `todo_next` | The best ready row as a full card (checks, verify, files, steps, notes, last log lines); `claim: true` claims it in the same step. |
+| `todo_search` | Find open tasks by number, ID, agent name, title, notes, steps, log or evidence. Every word in `query` must match, ignoring case. Use `section` to narrow results or `all: true` to include history. Search leaves claims and inbox items untouched. |
 | `todo_list` | Open rows in the owner's order, one line each, board line on top; `all: true` adds finished rows. |
 | `todo_get` | One row as a card, or raw JSON with `format: "json"`; also `meta/summary`. |
 | `todo_claim` | Claim a row or renew the claim; `release: true` with a `note` gives it back. |
@@ -175,7 +185,7 @@ and "you" are not session names.
   lapses, that session's next `todo_update` on the row says so.
 - **Ready** means: not done, dropped or waiting, not the owner's job, triaged, no open
   question, every `blockedBy` row done, and not claimed by another session. Your own
-  claimed rows come first, then "do next", then priority, then the owner's order.
+  claimed rows come first, followed by “Do next”, overdue and due-today work, priority, pace, earliest deadline and board order.
 
 ### Running many sub-agents from one chat (the coordinator)
 

@@ -15,12 +15,12 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import readline from 'node:readline';
 import {
-  ACK_KINDS, ackPatch, addRow, askRow, boardLine, cardOf, claimRow, coordinate, findRow, finishRow, markDone, getDoc, holds, inboxLines, lastOwnerNote, listLines, liveClaim,
+  ACK_KINDS, ackPatch, addRow, askRow, boardLine, cardOf, claimRow, coordinate, findRow, finishRow, markDone, getDoc, holds, inboxLines, lastOwnerNote, listLines, searchLines, liveClaim,
   nameOf, numberOf, pad, projectsFor, readyRows, releaseAll, releaseRow, rowsOf, updateRow,
 } from '../server/lists.mjs';
 import { config, findList } from '../server/store.mjs';
 
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const CWD = process.env.TODO_CWD || process.cwd();
 let me = process.env.TODO_SESSION || null;
 // This process's own id on its claims: they belong to this session whatever it calls itself,
@@ -106,7 +106,7 @@ const BY = { type: 'string', description: 'A short name for this session (branch
 const AGENT = { type: 'string', description: 'For a sub-agent the top chat started: its name, the task number it works ("t012"). Pass it on every call; it keeps the sub-agent\'s claims apart.' };
 const LOG = { type: 'string', description: 'One line for the row\'s work log: what you did or found. The next session reads it.' };
 const DATA = { type: 'object', description: 'Fields to write. Objects merge; arrays (subtasks, acceptance, files, blockedBy, comments) replace the whole field.' };
-const ROW_FIELDS = 'Fields: title, note, section, priority (urgent|soon|normal|later), kind (task|bug|question), acceptance [checks that prove it is done], verify (exact command or check), files [paths], blockedBy [row numbers], outOfScope, subtasks [{title,status}].';
+const ROW_FIELDS = 'Fields: title, note, section, priority (urgent|soon|normal|later), deadline (YYYY-MM-DD or empty), pace (relaxed|normal|fast), effort (auto|low|medium|high), kind (task|bug|question), acceptance [checks that prove it is done], verify (exact command or check), files [paths], blockedBy [row numbers], outOfScope, subtasks [{title,status}].';
 
 /// A session's guarded write to a row: allowlisted fields, claims respected, and marks of the
 /// owner's input limited to what this session was shown.
@@ -143,18 +143,18 @@ const TOOLS = [
         next ? `Ready next: ${numberOf(next)} ${next.title} (todo_next shows it in full and can claim it)` : 'Nothing is ready: everything open is blocked, claimed or waiting on the owner.'].join('\n');
     } },
   { name: 'todo_next', description: 'The best row to work on now and everything needed to start: acceptance checks, verify command, files, steps, owner notes, last log lines. Skips rows that are blocked, claimed by another session, waiting on the owner or untriaged. With claim:true it also claims the row (atomic), so no other session takes it.',
-    inputSchema: object({ agent: AGENT, project: PROJECT, by: BY, claim: { type: 'boolean', description: 'Claim the row in the same call (recommended when you start on it).' }, count: { type: 'integer', minimum: 1, maximum: 10, description: 'How many ready rows to list (default 1; more show as one line each).' } }),
+    inputSchema: object({ agent: AGENT, project: PROJECT, by: BY, effort: { type: 'string', enum: ['low','medium','high'], description: 'Only pick work routed to this effort level.' }, claim: { type: 'boolean', description: 'Claim the row in the same call (recommended when you start on it).' }, count: { type: 'integer', minimum: 1, maximum: 10, description: 'How many ready rows to list (default 1; more show as one line each).' } }),
     run: (a) => {
       const key = project(a); const by = who(a);
       const { rows } = rowsOf(key);
-      const ready = readyRows(rows, by);
+      const ready = readyRows(rows, by, Date.now(), a.effort);
       if (!ready.length) return `Nothing is ready for ${nameOf(by)}. ${boardLine(rows, by)}`;
       let top = ready[0]; let head = '';
       if (a.claim) {
         // Another session may take a row between the look and the claim: then try the next one.
         let claimed = null; let lastError = null;
         for (const candidate of ready) {
-          try { claimed = claimFor(project(a, true), candidate.id, by); break; } catch (error) { lastError = error; if (/^Read only/.test(error.message)) throw error; }
+          try { claimed = claimFor(project(a, true), candidate.id, by, { effort: a.effort }); break; } catch (error) { lastError = error; if (/^Read only/.test(error.message)) throw error; }
         }
         if (!claimed) throw lastError;
         top = claimed.row; head = `${claimed.renewed ? 'Claim renewed' : 'Claimed'} by ${nameOf(by)} for 30 min; every todo_update with your session renews it.\n`;
@@ -167,6 +167,10 @@ const TOOLS = [
   { name: 'todo_list', description: 'The open rows in the owner\'s order, one line each (number, status, section, id, title, steps, marks such as claimed/blocked/question open), with a board summary on top. Finished rows are left out unless all:true.',
     inputSchema: object({ agent: AGENT, project: PROJECT, section: { type: 'string', description: 'Only this section.' }, all: { type: 'boolean', description: 'Include done and dropped rows.' } }),
     run: (a) => listLines(project(a), { section: a.section, all: a.all, by: who(a) }).join('\n') || 'No rows.' },
+  { name: 'todo_search', description: 'Find project tasks by number, ID, title, notes, agent, work log or evidence. All words must match, ignoring case. Read-only. Use todo_get for details.',
+    inputSchema: object({ agent: AGENT, project: PROJECT, query: { type: 'string', minLength: 1, maxLength: 256 },
+      section: { type: 'string', description: 'Only this section.' }, all: { type: 'boolean', description: 'Include finished and dropped tasks.' } }, ['query']),
+    run: (a) => searchLines(project(a), a.query, { section: a.section, all: a.all }).join('\n') },
   { name: 'todo_get', description: 'One row in full: as a readable card, or raw JSON with format:"json". Also meta/summary (JSON).',
     inputSchema: object({ agent: AGENT, project: PROJECT, row: ROW, format: { type: 'string', enum: ['card', 'json'], description: 'card (default) or json.' } }, ['row']),
     run: (a) => {

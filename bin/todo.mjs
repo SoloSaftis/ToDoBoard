@@ -6,10 +6,11 @@
 //   node bin/todo.mjs projects [--json] [--cwd <folder>]     lists for a folder (all when none matches)
 //   node bin/todo.mjs register <key> --label "X To-Do" --match "<folder name pattern>" --file "<project's own todo.json>"
 //   node bin/todo.mjs <key> list [--section Now] [--owner] [--all]   open rows, one line each (--all: finished too)
+//   node bin/todo.mjs <key> search "words" [--section Now] [--all]
 //   node bin/todo.mjs <key> inbox [--json]                   what the owner did on the page
 //   node bin/todo.mjs <key> ack <row> [--only new,answer,note,action,moved]   mark that row's inbox items handled
 //   node bin/todo.mjs <key> done <row>... [--version 1.4.0] [--note "..."]   finish rows in one write (at a release): status done, section Done, doneAt
-//   node bin/todo.mjs <key> next --by <session> [--claim]    the best ready row, in full
+//   node bin/todo.mjs <key> next --by <session> [--claim] [--effort low|medium|high]    the best ready row, in full
 //   node bin/todo.mjs <key> get <row>                        a row as a card (--json: raw)
 //   node bin/todo.mjs <key> claim <row> --by <session> [--note "..."] [--minutes 30]
 //   node bin/todo.mjs <key> release <row> --by <session> --note "where it stands"
@@ -24,7 +25,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  ACK_KINDS, ackRow, addRow, askRow, cardOf, coordinate, inboxItems, markDone, claimRow, deleteRow, finishRow, getDoc, inboxLines, listLines, numberOf, pad,
+  ACK_KINDS, ackRow, addRow, askRow, cardOf, coordinate, inboxItems, markDone, claimRow, deleteRow, finishRow, getDoc, inboxLines, listLines, searchLines, numberOf, pad,
   projectsFor, readyRows, releaseRow, rowsOf, updateRow,
 } from '../server/lists.mjs';
 import { REGISTRY, config, load, now, save, write } from '../server/store.mjs';
@@ -40,7 +41,7 @@ const positional = flags.filter((a, i) => !a.startsWith('--') && !(i > 0 && flag
 const [key, command, target, raw] = positional;
 const flag = (name) => flags.includes(`--${name}`);
 const value = (name) => { const i = flags.indexOf(`--${name}`); return i >= 0 ? flags[i + 1] : undefined; };
-const USAGE = 'Usage: todo.mjs projects | register <key> ... | <key> list|inbox|ack|done|next|coordinate|get|claim|release|log|finish|ask|add|update|delete ...';
+const USAGE = 'Usage: todo.mjs projects | register <key> ... | <key> list|search|inbox|ack|done|next|coordinate|get|claim|release|log|finish|ask|add|update|delete ...';
 
 function body() {
   if (!raw) throw new Error('Missing JSON');
@@ -75,9 +76,10 @@ function register() {
 
 function next() {
   const me = by();
-  const ready = readyRows(rowsOf(key).rows, me);
+  const effort = flag('effort') ? value('effort') ?? '' : undefined;
+  const ready = readyRows(rowsOf(key).rows, me, Date.now(), effort);
   if (!ready.length) return 'Nothing is ready.';
-  if (flag('claim')) claimRow(key, ready[0].id, me);
+  if (flag('claim')) claimRow(key, ready[0].id, me, { effort });
   const { rows } = rowsOf(key);
   return cardOf(rows.find((r) => r.id === ready[0].id), rows);
 }
@@ -90,6 +92,9 @@ try {
   } else if (key === 'register') register();
   else if (!key || !command) throw new Error(USAGE);
   else if (command === 'list') console.log(listLines(key, { section: value('section'), ownerOnly: flag('owner'), all: flag('all'), by: value('by') }).join('\n'));
+  else if (command === 'search') console.log(searchLines(key, positional.slice(2).join(' '), {
+    section: value('section'), all: flag('all'),
+  }).join('\n'));
   else if (command === 'inbox') {
     if (flag('json')) console.log(JSON.stringify(inboxItems(key), null, 1));
     else console.log(inboxLines(key).join('\n') || 'Nothing new from the owner.');

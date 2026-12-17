@@ -1,3 +1,4 @@
+import { validDate } from './planning.mjs';
 // What a session may write, field by field, checked against the row as it is stored.
 // An allowlist: a field that is not here cannot be written by a session at all. The owner's
 // page and the command-line tool (the owner's own tool) are not limited by it.
@@ -14,6 +15,9 @@ const ROW = {
   section: [(v) => text(80)(v) && v.trim() !== '' && !(v in Object.prototype) && v !== '__proto__', 'a section name'],
   sectionOrder: [Number.isFinite, 'a number'],
   order: [Number.isFinite, 'a number'],
+  deadline: [v => v === '' || validDate(v), 'a valid YYYY-MM-DD date or empty text'],
+  pace: [oneOf('relaxed', 'normal', 'fast'), 'relaxed, normal or fast'],
+  effort: [oneOf('auto', 'low', 'medium', 'high'), 'auto, low, medium or high'],
   priority: [oneOf('urgent', 'soon', 'normal', 'later'), 'urgent, soon, normal or later'],
   kind: [oneOf('task', 'bug', 'question'), 'task, bug or question'],
   owner: [oneOf('claude', 'owner'), 'claude or owner'],
@@ -69,6 +73,7 @@ export function checkSessionRow(doc, patch) {
   // A finished or dropped row is closed: reopening and bringing back are the owner's buttons.
   if ((doc.status === 'done' || doc.status === 'dropped') && Object.keys(patch).some((k) => !ONLY_ON_UPDATE.includes(k))) throw new Error(`This row is ${doc.status}; it stays as it is (only the owner reopens it or brings it back, on the page)`);
   // What the owner set stays the owner's.
+  if ((doc.planningBy === 'owner' || doc.source === 'owner') && ['deadline', 'pace', 'effort'].some(k => k in patch)) throw new Error('The owner controls this schedule');
   if ('priority' in patch && doc.priorityBy === 'owner') throw new Error('The owner set this priority; leave it, or ask with todo_ask');
   if (['section', 'sectionOrder', 'order'].some((k) => k in patch) && (doc.movedAt || doc.placedAt)) throw new Error('The owner placed this row; leave its place');
   if (doc.source === 'owner' && ['title', 'note', 'owner', 'kind', 'priority'].some((k) => k in patch)) throw new Error('These are the owner\'s words on a row the owner added; add a log line instead');
