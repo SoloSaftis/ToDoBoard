@@ -1,19 +1,16 @@
 # ToDoBoard
 
-A live to-do list for each of your projects, kept on this PC. No account and no sign-in:
-the page is served from `127.0.0.1` and each project's list is one JSON file inside that
-project's own folder.
+A local task board for you and your AI agents. See who’s working on each task, answer questions and review completed work in **History**. Each project keeps its own JSON file on your computer.
 
-- **You** open a list with the button above the prompt in the Claude app, add tasks, drag
-  them into order, set priority, answer decisions and leave notes.
-- **Claude sessions** do the work: they pick the next ready row, claim it, work it, verify it and
-  finish it with evidence, on their own, through MCP tools (or a small command-line tool). The
-  open page changes within two seconds.
+| Light | Dark |
+| --- | --- |
+| [![Light board showing tasks grouped under Iris and Rowan](docs/light.png)](docs/light.png) | [![Dark board showing active agents and their tasks](docs/dark.png)](docs/dark.png) |
 
-**The board is agentic.** You set scope and order and answer what is put in front of you; Claude
-runs the rest. Ask the top chat to run the board and it becomes the coordinator: it starts one
-sub-agent per ready task number, puts what only you can decide in front of you, cleans up
-finished rows, and hears back from every sub-agent (see "Running many sub-agents").
+*ToDoBoard 1.2.0 with sample tasks. Select a screenshot to view it full size.*
+
+**Everything** shows open work. Active agents appear first, with each task’s original section beside its title. Unclaimed tasks stay in their sections. When a claim ends, the task returns to its section automatically. Open any task to leave a note for the agent.
+
+Agents use MCP or the command line to claim tasks, log progress and attach evidence. The browser updates within two seconds. Switch between System, Light and Dark in the header. Your browser remembers the choice.
 
 ## Quick start
 
@@ -22,7 +19,7 @@ Needs Node.js 20 or newer and nothing else (no dependencies). On Windows, macOS 
 ```
 git clone https://github.com/SoloSaftis/ToDoBoard.git
 cd ToDoBoard
-node --test tests/                       # optional: everything should pass
+node --test tests/*.test.mjs                       # optional: everything should pass
 node install.mjs                         # the Claude app button, the agent team and the skills
 node bin/todo.mjs register myapp --label "MyApp To-Do" --match "myapp" --file "/abs/path/to/MyApp/.todo/todo.json"
 claude mcp add --scope user todoboard -- node "$PWD/mcp/server.mjs"
@@ -171,7 +168,7 @@ and "you" are not session names.
   `todo_update` or `log` by the holder, renews it. While it runs, `todo_next` skips the row
   for other sessions and their claim, update, ask, finish and release are refused. A session
   that closes gives its rows back at once; one that hangs loses them when the lease runs
-  out. When the owner stops a session on a row ("Stop Claude on this task") or its lease
+  out. When the owner stops a session on a row ("Stop the agent on this task") or its lease
   lapses, that session's next `todo_update` on the row says so.
 - **Ready** means: not done, dropped or waiting, not the owner's job, triaged, no open
   question, every `blockedBy` row done, and not claimed by another session. Your own
@@ -322,19 +319,18 @@ Rows the owner adds on the page have `source: "owner"` and
 ## On the page
 
 - **Search** across titles, numbers, notes, questions and answers.
-- **Changed since your last visit**: a filter and a "new" mark, kept per browser.
+- **Updated** shows open tasks changed by agents since your last visit in this browser.
 - **Questions for you** right under the header: every open `decision`, the recommended answer
-  first with Claude's reason, and a box to answer in your own words.
-- **Now:** which Claude sessions are working, on which row, since when.
-- **Filters:** Everything, Changed since your last visit, Waiting on you, In progress, Ready for
-  Claude, Blocked, Inbox, Not finished.
+  first with the agent’s reason, and a box to answer in your own words.
+- **Now** shows the number of active agents and tasks. Expand **Agents** to see assignments and recent activity.
+- **Filters** include Everything, For you, Inbox, Ready for agents, In progress, Blocked, Updated and History. Finished and dropped tasks appear only in History. Reopen a task to return it to the board.
 - **Per row:** Move up/down, Move to another section, arrow keys on the drag dots, priority, Do this
-  next, I've done it, Not needed / Bring it back, Reopen for finished rows, and Stop Claude on
+  next, I've done it, Not needed / Bring it back, Reopen for finished rows, and Stop the agent on
   this task for a claimed or stalled row. These set `ownerAction`, which `inbox` reports
   (`DROPPED`, `BACK`, `REOPENED`, `OWNER DID`, `FREED`) until a session sets `ownerAction.seen`.
 - **An open row** shows Done when, Not part of this, How it was checked (evidence) and the work
-  log; "For Claude" folds away the verify command and files.
-- **Marks:** "Claude: <session>" on a claimed row, "stalled" when its lease ran out, "blocked by
+  log. "Checks and files for the agent" folds away the verify command and files.
+- **Marks:** the original section on a claimed row, "stalled" when its lease ran out, "blocked by
   …", "no news for N days" on a running row, and a link to its pull request when it has `prUrl`.
 
 ## Safety

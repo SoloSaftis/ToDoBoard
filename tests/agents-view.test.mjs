@@ -74,3 +74,59 @@ test('Agents uses the latest attributable record and ignores closed claims and o
   assert.doesNotMatch(grid.text, /owner note|old/);
   assert.ok(!grid.all.some(n => n.tag === 'img'));
 });
+
+test('live agents come first across sections and expiry restores the original grouping', async () => {
+  const { get, send, tick } = await board();
+  const claim = by => ({ by, until: 120000 });
+  send([
+    { id: 'a', section: 'Alpha', order: 0 },
+    { id: 'b', section: 'UI', claim: claim('Beta') },
+    { id: 'c', section: 'UI', claim: claim('Alpha'), sectionOrder: 2 },
+    { id: 'd', section: 'API', claim: claim('Alpha'), sectionOrder: 1 }
+  ]);
+  const sections = () => get('list').all.filter(n => n.tag === 'section');
+  assert.deepEqual(sections().map(n => n.children[0].children[0].text), ['Alpha', 'Beta', 'Alpha']);
+  assert.deepEqual(sections()[0].all.filter(n => n.dataset.id).map(n => n.dataset.section), ['API', 'UI']);
+  assert.equal(sections()[0].dataset.name, undefined);
+  assert.equal(sections()[2].dataset.name, 'Alpha');
+  assert.ok(get('list').all.some(n => n.placeholder === 'A note for the agent on this task'));
+  tick();
+  assert.ok(sections().every(s => s.dataset.name));
+});
+
+test('only History shows closed tasks and agent links follow tasks into History', async () => {
+  const { get, send } = await board();
+  const rows = [
+    { id: 'a', section: 'Inbox', title: 'Open' },
+    { id: 'b', section: 'Inbox', status: 'done', title: 'Closed', doneBy: 'Worker', doneAt: 90000 },
+    { id: 'c', status: 'dropped', title: 'Dropped' }
+  ];
+  send(rows);
+  const ids = () => get('list').all.filter(n => n.dataset.id).map(n => n.dataset.id);
+  const tabs = () => get('filters').children;
+  assert.deepEqual(ids(), ['a']);
+  assert.equal(tabs().at(-1).text, 'History 2');
+  for (const tab of tabs().slice(0,-1)) {
+    tab.events.click();
+    assert.ok(ids().every(id => id === 'a'));
+  }
+  get('agent-list').all.find(n => n.tag === 'button').events.click();
+  assert.deepEqual(ids(), ['b', 'c']);
+  assert.equal(get('list').all.find(n => n.dataset.id === 'b').open, true);
+  send([{ ...rows[1], status: 'todo' }, rows[2]]);
+  assert.deepEqual(ids(), ['c']);
+});
+
+test('board, MCP and button add-on share a version', () => {
+  const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
+  const { version } = JSON.parse(read('addon/.claude-plugin/plugin.json'));
+  assert.ok(read('server/page.html').includes('ToDoBoard v' + version));
+  assert.ok(read('mcp/server.mjs').includes("const VERSION = '" + version + "'"));
+});
+
+test('built-in names are safe as agents and sections', async () => {
+  const { get, send } = await board();
+  send([{ id: 'a', section: '__proto__' }, { id: 'b', section: 'constructor' },
+    { id: 'c', section: 'constructor', claim: { by: '__proto__', until: 120000 } }]);
+  assert.deepEqual(get('list').all.filter(n => n.dataset.id).map(n => n.dataset.id), ['c', 'a', 'b']);
+});

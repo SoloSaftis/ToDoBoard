@@ -21,6 +21,8 @@ function copy(from, to) {
 }
 
 const button = path.join(claude, 'skills', 'todo-button');
+fs.mkdirSync(path.join(button, ".claude-plugin"), { recursive: true });
+fs.copyFileSync(path.join(here, "addon/.claude-plugin/icon.png"), path.join(button, ".claude-plugin/icon.png"));
 for (const file of ['SKILL.md', '.claude-plugin/plugin.json', 'hooks/hooks.json', 'hooks/register.tsx', 'hooks/todo.test.tsx']) {
   copy(path.join(here, 'addon', file), path.join(button, file));
 }
