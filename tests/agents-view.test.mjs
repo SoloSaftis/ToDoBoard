@@ -4,14 +4,15 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 // Run the canonical page with an in-memory snapshot feed and controllable clock.
-async function board() {
+async function board(save) {
   const html = readFileSync(new URL('../server/page.html', import.meta.url), 'utf8');
   const ids = new Map(), timers = new Map();
   let snapshot, clock = 100000;
   class Element {
     constructor(tag) { this.tag = tag; }
     dataset = {}; style = {}; children = []; events = {}; textContent = '';
-    setAttribute() {}
+    setAttribute(name,value) { this[name] = value; }
+    select() { this.selected = true; }
     appendChild(child) { this.children.push(child); return child; }
     replaceChildren(...children) { this.children = children; }
     addEventListener(event, fn) { this.events[event] = fn; }
@@ -27,17 +28,18 @@ async function board() {
   }
   const get = id => ids.get(id);
   for (const [, id] of html.matchAll(/ id="([\w-]+)"/g)) ids.set(id, new Element('div'));
-  const document = { getElementById: get, createElement: tag => new Element(tag),
+  const events = {};
+  const document = { addEventListener(name, fn) { events[name] = fn; }, getElementById: get, createElement: tag => new Element(tag),
     createTextNode: textContent => Object.assign(new Element('text'), { textContent }),
     createDocumentFragment: () => new Element('fragment') };
-  const db = { collection: () => ({ onSnapshot(fn) { snapshot = fn; } }), doc: () => ({ onSnapshot() {} }) };
+  const db = { collection: () => ({ onSnapshot(fn) { snapshot = fn; } }), doc: () => ({ onSnapshot() {}, set: save }) };
   vm.runInNewContext(html.split('<script>')[1].split('</script>')[0], {
     document, location: { pathname: '/demo' }, window: { claude: { use: async () => db } },
     Date: class extends Date { static now() { return clock; } },
     CSS: { escape: String }, clearTimeout() {}, setTimeout() {}, setInterval(fn, ms) { timers.set(ms, fn); },
   });
   await Promise.resolve();
-  return { get, send(rows) { snapshot({ docs: rows.map(row => ({ id: row.id, data: () => row })) }); },
+  return { get, events, document, send(rows) { snapshot({ docs: rows.map(row => ({ id: row.id, data: () => row })) }); },
     tick() { clock += 30000; timers.get(30000)(); } };
 }
 
@@ -156,4 +158,52 @@ test('agent status uses live claims first, then the latest recorded event', asyn
     assert.equal(get('agent-count').children.find(n => n.className === badge.className).text, '1 ' + key);
     assert.doesNotMatch(get('agent-list').text, /hidden-id/);
   }
+});
+
+test('search shortcut respects typing, Escape keeps a draft and filter focus survives updates', async () => {
+  const { get, events, document, send } = await board();
+  send([{ id: 'a', title: 'Example' }]);
+  const press = (key, target) => events.keydown({ key, target, preventDefault() {} });
+  const toggle = get('add-toggle'), title = get('add-title'), search = get('search');
+  get('add-box').hidden = true;
+  get('add-box').appendChild(title);
+  title.tagName = 'INPUT';
+  toggle.events.click();
+  assert.equal(document.activeElement, title);
+  title.value = 'Draft';
+  press('/', title);
+  assert.equal(document.activeElement, title);
+  press('Escape', title);
+  assert.equal(toggle['aria-expanded'], 'false');
+  assert.equal(document.activeElement, toggle);
+  assert.equal(title.value, 'Draft');
+  press('/', toggle);
+  assert.equal(document.activeElement, search);
+  search.value = 'word';
+  press('Escape', search);
+  assert.equal(search.value, '');
+  const history = get('filters').children.at(-1);
+  history.focus();
+  history.events.click();
+  send([{ id: 'b', status: 'done' }]);
+  assert.equal(document.activeElement, get('filters').children.at(-1));
+  assert.equal(document.activeElement['aria-pressed'], 'true');
+});
+
+test('pending Inbox writes cannot erase the next draft or submit twice', async () => {
+  let finish, requests = 0;
+  const { get, send } = await board(() => new Promise(resolve => { requests++; finish = resolve; }));
+  send([]);
+  for (const id of ['add-kind', 'add-priority', 'add-note', 'add-owner']) get(id).value = '';
+  const submit = () => get('add-form').events.submit({ preventDefault() {} });
+  get('add-title').value = 'First';
+  submit();
+  get('add-title').value = 'Second';
+  submit();
+  assert.equal(requests, 1);
+  finish();
+  await Promise.resolve();
+  assert.equal(get('add-title').value, 'Second');
+  assert.equal(get('add-send').disabled, false);
+  assert.match(get('add-msg').text, /First/);
 });

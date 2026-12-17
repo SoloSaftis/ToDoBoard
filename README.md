@@ -6,11 +6,13 @@ A local task board for you and your AI agents. See who’s working on each task,
 | --- | --- |
 | [![Light board showing tasks grouped under Iris and Rowan](docs/light.png)](docs/light.png) | [![Dark board showing active agents and their tasks](docs/dark.png)](docs/dark.png) |
 
-*ToDoBoard 1.2.3 with sample tasks. Select a screenshot to view it full size.*
+*ToDoBoard 1.3.0 with sample tasks. Select a screenshot to view it full size.*
 
 **Everything** shows open work. Active agents appear first, with each task’s original section beside its title. Unclaimed tasks stay in their sections. When a claim ends, the task returns to its section automatically. Open any task to leave a note for the agent.
 
 Agents use MCP or the command line to claim tasks, log progress and attach evidence. The browser updates within two seconds. Switch between System, Light and Dark in the header. Your browser remembers the choice.
+
+Press **/** to search and **Esc** to clear the search or close a draft. [Read the interaction review](docs/interaction.md).
 
 ## Quick start
 
