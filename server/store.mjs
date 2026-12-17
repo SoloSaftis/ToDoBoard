@@ -246,6 +246,7 @@ export function writeInto(data, op, docPath, body) {
         if ((at(doc, key) ?? null) !== (want ?? null)) throw new Conflict(`${docPath} changed since it was read (${key} is now ${JSON.stringify(at(doc, key) ?? null)})`);
       }
     }
+    if (docPath.startsWith('tasks/') && ['done','dropped'].includes(doc.status)) delete doc.startRequested;
     merge(doc, rest);
     if (isObject(append)) {
       for (const [key, items] of Object.entries(append)) {
@@ -254,6 +255,8 @@ export function writeInto(data, op, docPath, body) {
       }
     }
   } else throw new Error(`Unknown operation ${op}`);
+  if (docPath.startsWith('tasks/') && ['done','dropped'].includes(data.docs[docPath]?.status))
+    delete data.docs[docPath].startRequested;
   return data.docs[docPath] ?? null;
 }
 

@@ -6,7 +6,7 @@ A local task board for you and your AI agents. See who’s working on each task,
 | --- | --- |
 | [![Light board showing tasks grouped under Iris and Rowan](docs/light.png)](docs/light.png) | [![Dark board showing active agents and their tasks](docs/dark.png)](docs/dark.png) |
 
-*ToDoBoard 1.6.0 with sample tasks. Select a screenshot to view it full size.*
+*ToDoBoard 1.7.0 with sample tasks. Select a screenshot to view it full size.*
 
 **Everything** shows open work. Active agents appear first, with each task’s original section beside its title. Unclaimed tasks stay in their sections. When a claim ends, the task returns to its section automatically. Open any task to leave a note for the agent.
 
@@ -44,6 +44,37 @@ node server/server.mjs                   # the page: http://127.0.0.1:47615/myap
 
 `projects.json` (your registry) is created by the first `register` and stays out of git;
 `projects.example.json` shows its shape. Each project's list lives in that project's own folder.
+
+## Codex at login · Linux
+
+ToDoBoard 1.7 includes a Codex worker. Enable it once for each project where pressing **Start** should use your Codex account. It needs Linux with systemd user services, Node.js 20+, Git, and a current Codex CLI with local file-based sign-in and permission profiles. Use a trusted Git checkout and a dedicated private `.todo` folder under your home directory. Exclude that folder from Git. Only enable this on a computer where you trust the local users and applications. The board is a loopback service without authentication.
+
+From the ToDoBoard folder, for an existing project registered as `myapp`, run
+
+```sh
+codex login status
+node install.mjs --codex myapp
+```
+
+For a new project you can include the worker during registration
+
+```sh
+node bin/todo.mjs register myapp --label "MyApp To-Do" --match "myapp" --file "$HOME/Dev/MyApp/.todo/todo.json" --codex
+```
+
+When the list lives outside the checkout, pass the Git root after the key to the installer or use `--repo PATH` during registration. Keep the page server running separately. The login worker starts immediately and again at user login, even with no chat or browser open. Open **Agents** to check its connection. Rerun the installer after moving or updating ToDoBoard, when no tasks are running.
+
+- Adding a row leaves it idle. **Start** queues an eligible task once. Pause, task dependencies, overlapping files and the agent limit still apply. Other coordinators in automatic mode may claim ordinary work independently. Avoid running two coordinators for one project.
+- Each job starts a separate, ephemeral Codex session and consumes your account usage. The task and relevant committed code may be sent to the model. The worker uses the latest local Git commit, excluding uncommitted changes, private notes outside the task, and untracked files. Codex shell access uses a workspace-only permission profile with network disabled.
+- The service records the assignment, local log location and result on the row. Verified checks can finish automatically. Changes land in a separate source snapshot with a binary-capable Git patch. Edited tasks wait for review. Check `~/.local/state/todoboard/myapp/<run>/changes.patch` against the commit in `base.txt`. Nothing is applied, committed, installed or published automatically. Local logs and patches can contain project data and remain until you remove them.
+- **Stop** cancels a current job. A timeout or invalid result leaves the task waiting for review. A stopped job needs a fresh Start. The Codex limit is 25 minutes per run.
+
+Check the service or remove its login entry with
+
+```sh
+systemctl --user status todoboard-codex-myapp.service
+node install.mjs --remove-codex myapp
+```
 
 ## Agents on the board
 

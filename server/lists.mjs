@@ -708,7 +708,7 @@ class AssignmentChanged extends Error {}
 
 /// Automatic workers can take one row at a time. Manual claims count against
 /// the limit. A stopped task stays out of the queue until Start or an explicit new claim.
-export function assignReady(key, by, { effort, limit = 8 } = {}) {
+export function assignReady(key, by, { effort, limit = 8, startOnly = false } = {}) {
   if (!sessionOf(by)) throw new Error('Automatic assignments require a session.');
   if (!Number.isInteger(limit) || limit < 1 || limit > 8) throw new Error('Invalid agent limit.');
   const select = (data, rows) => {
@@ -717,7 +717,8 @@ export function assignReady(key, by, { effort, limit = 8 } = {}) {
     const cap = Number.isInteger(meta?.dispatchLimit) ? Math.max(1, Math.min(8, meta.dispatchLimit)) : 4;
     const busy = rows.filter(r => !isClosed(r) && liveClaim(r));
     if (busy.length >= Math.min(limit, cap) || busy.some(r => holds(r.claim, by))) return;
-    const eligible = r => (!r.stopped || r.stopped.resumed || r.startRequested)
+    const eligible = r => (!startOnly || r.startRequested === true)
+      && (!r.stopped || r.stopped.resumed || r.startRequested)
       && r.stopped?.session !== sessionOf(by);
     return candidates(rows, 1, effort, eligible, true)[0];
   };

@@ -3,6 +3,7 @@
 // JSON file on this PC: no account, no sign-in, nothing leaves the machine.
 // Loopback only. Exits quietly if another copy already holds the port.
 import fs from 'node:fs';
+import os from 'node:os';
 import http from 'node:http';
 import path from 'node:path';
 import { Conflict, HERE, config, findList, load, version, write } from './store.mjs';
@@ -25,6 +26,7 @@ const adapter = (key) => `<script>
     var request = ++sequence;
     return fetch(base + "/state" + (seen ? "?since=" + encodeURIComponent(seen) : ""), { cache: "no-store" }).then(function (r) {
       if (!r.ok) throw new Error("Board unavailable");
+      if (request >= applied) window.todoCodex = r.headers.get('X-ToDo-Codex');
       return r.status === 204 ? null : r.json();
     }).then(function (state) {
       if (request < applied) return;
@@ -88,6 +90,11 @@ const server = http.createServer(async (req, res) => {
     if (parts[0] === 'api' && parts.length === 3) {
       const list = findList(parts[1]);
       if (req.method === 'GET' && parts[2] === 'state') {
+        if (/^[a-z0-9-]{2,40}$/.test(list.key)) {
+          const pulse = path.join(os.homedir(), '.local/state/todoboard', list.key, 'heartbeat');
+          const stat = fs.statSync(pulse, {throwIfNoEntry:false});
+          if (stat) res.setHeader('X-ToDo-Codex', Date.now() - stat.mtimeMs < 15000 ? 'online' : 'offline');
+        }
         const current = version(list.file);
         if (url.searchParams.get('since') === current) { res.writeHead(204, { 'cache-control': 'no-store' }); return res.end(); }
         return send(res, 200, JSON.stringify({ version: current, docs: load(list.file).docs }), 'application/json');

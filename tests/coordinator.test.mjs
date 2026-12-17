@@ -159,3 +159,30 @@ test('dropping a running task stops the process before it writes its result',asy
   assert.equal(fs.existsSync(marker),false);
   proc.kill();await once(proc,'exit');
 });
+
+test('explicit Start mode leaves ordinary work idle and honors pause, conflicts and Stop', () => {
+  const project = 'start-only';
+  const reg = JSON.parse(fs.readFileSync(registry));
+  reg.projects.push({key:project,file:file(project)});
+  fs.writeFileSync(registry, JSON.stringify(reg));
+  add(project,'ordinary',{doNext:true});
+  add(project,'queued',{files:['src']});
+  add(project,'overlap',{files:['src/sub']});
+  const dispatch = name => L.assignReady(project,worker(name),{startOnly:true})?.row.id;
+  assert.equal(dispatch('one'),undefined);
+  patch(project,'queued',{startRequested:true});
+  S.write(file(project),'set','meta/summary',{dispatchPaused:true});
+  assert.equal(dispatch('one'),undefined);
+  S.write(file(project),'update','meta/summary',{dispatchPaused:false});
+  assert.equal(dispatch('one'),'queued');
+  assert.equal(row(project,'queued').startRequested,undefined);
+  patch(project,'overlap',{startRequested:true});
+  assert.equal(dispatch('two'),undefined);
+  patch(project,'queued',{claim:null,status:'todo',stopped:{session:'one'}});
+  assert.equal(dispatch('two'),'overlap');
+  assert.equal(dispatch('three'),undefined);
+  patch(project,'ordinary',{startRequested:true});
+  patch(project,'ordinary',{status:'dropped'});
+  patch(project,'ordinary',{status:'todo'});
+  assert.equal(dispatch('three'),undefined);
+});

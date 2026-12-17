@@ -11,6 +11,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// Codex-only setup does not install or change Claude integrations.
+if (['--codex', '--remove-codex'].includes(process.argv[2])) {
+  const { install } = await import('./bin/codex-service.mjs');
+  try { install(...process.argv.slice(2)); }
+  catch (error) { console.error(error.message); process.exitCode = 1; }
+  process.exit(process.exitCode ?? 0);
+}
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 const home = here.split(path.sep).join('/');
 const claude = path.join(process.env.TODO_INSTALL_HOME || os.homedir(), '.claude');

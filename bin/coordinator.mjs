@@ -1,16 +1,23 @@
 #!/usr/bin/env node
 // Only the person launching this process selects the worker executable.
 // A task is data on stdin, never a command line or a shell script.
+import fs from 'node:fs';
+import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { assignReady, cardOf, finishRow, holds, isClosed, liveClaim, numberOf, releaseRow, rowsOf } from '../server/lists.mjs';
+import { assignReady, cardOf, finishRow, holds, isClosed, liveClaim, numberOf, releaseRow, rowsOf, updateRow } from '../server/lists.mjs';
 
-const [key, count, program, ...args] = process.argv.slice(2);
+const startOnly = process.argv[2] === '--start-only';
+const [key, count, program, ...args] = process.argv.slice(startOnly ? 3 : 2);
 if (!key || !/^[1-8]$/.test(count) || !program) {
-  console.error('Usage: node bin/coordinator.mjs PROJECT WORKERS PROGRAM [ARG ...]');
+  console.error('Usage: node bin/coordinator.mjs [--start-only] PROJECT WORKERS PROGRAM [ARG ...]');
   process.exit(2);
 }
+// Status is independent of task data. An idle service must never rewrite the list.
+const pulse = startOnly && process.env.TODO_CODEX_STATE
+  ? path.join(process.env.TODO_CODEX_STATE, 'heartbeat') : null;
+let lastPulse = 0;
 const workers = new Map();
 let stopping = false;
 function stop(child) {
@@ -29,9 +36,16 @@ process.on('SIGTERM', shutdown);
 
 function launch(by, { row, rows }) {
   const no = numberOf(row);
-  const child = spawn(program, args, { shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = spawn(program, args, { shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'inherit', pulse ? 'ipc' : 'ignore'] });
   workers.set(by.name, { by, id: row.id, child });
   console.log(by.name, 'started', no);
+  // Only the installed adapter receives this channel. Codex's text output stays in its private log.
+  if (pulse) child.on('message', message => {
+    if (typeof message !== 'string' || message.length > 300) return;
+    try {
+      updateRow(key, row.id, {}, { by, log:message, expect:{'claim.session':by.session} });
+    } catch { stop(child); }
+  });
   let failure = '', output = '';
   child.once('error', () => {
     failure = 'Worker could not start.';
@@ -77,6 +91,10 @@ function launch(by, { row, rows }) {
 
 try {
   while (!stopping) {
+    if (pulse && Date.now() - lastPulse >= 5000) {
+      fs.writeFileSync(pulse, String(process.pid), {mode:0o600});
+      lastPulse = Date.now();
+    }
     if (workers.size) {
       const { rows } = rowsOf(key);
       for (const { by, id, child } of workers.values()) {
@@ -85,9 +103,9 @@ try {
       }
     }
     for (let n = 1; n <= Number(count) && !stopping; n++) {
-      const by = { name: 'worker-' + n, session: randomUUID() };
+      const by = { name: (startOnly ? 'codex-' : 'worker-') + n, session: randomUUID() };
       if (workers.has(by.name)) continue;
-      const job = assignReady(key, by);
+      const job = assignReady(key, by, { startOnly });
       if (!job) break;
       launch(by, job);
     }

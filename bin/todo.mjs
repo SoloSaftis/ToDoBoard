@@ -31,7 +31,7 @@ import {
 import { REGISTRY, config, load, now, save, write } from '../server/store.mjs';
 
 const args = process.argv.slice(2);
-const SWITCHES = new Set(['--json', '--owner', '--all', '--claim', '--blocking', '--force', '--no-cleanup']); // flags that take no value
+const SWITCHES = new Set(['--codex', '--json', '--owner', '--all', '--claim', '--blocking', '--force', '--no-cleanup']); // flags that take no value
 // Words that are not flags or flag values, in order: key, command, target, then the JSON or log text.
 // A lone "--" ends the flags: everything after it is text, even when it starts with "--".
 const end = args.indexOf('--');
@@ -89,7 +89,13 @@ try {
     const out = projectsFor(value('cwd') ?? '');
     if (flag('json')) console.log(JSON.stringify(out));
     else for (const p of out) console.log(`${p.key.padEnd(12)} ${p.isLocal ? 'local ' : 'online'} ${p.href}  ${p.label}`);
-  } else if (key === 'register') register();
+  } else if (key === 'register') {
+    register();
+    if (flag('codex')) {
+      const { install } = await import('./codex-service.mjs');
+      install('--codex',command,value('repo'));
+    }
+  }
   else if (!key || !command) throw new Error(USAGE);
   else if (command === 'list') console.log(listLines(key, { section: value('section'), ownerOnly: flag('owner'), all: flag('all'), by: value('by') }).join('\n'));
   else if (command === 'search') console.log(searchLines(key, positional.slice(2).join(' '), {

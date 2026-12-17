@@ -393,6 +393,7 @@ button:disabled { opacity: .5; cursor: default; }
       <button type="button" class="small" id="dispatch-toggle" disabled>Pause coordinator</button>
       <label>Agent limit <select id="dispatch-limit" disabled></select></label>
     </div>
+    <p class="hint" id="codex-status" hidden></p>
     <p class="hint" id="dispatch-info" role="status"></p>
     <p class="hint">Active agents have a current claim. Idle agents have no current assignment. Stopped means a claim expired or you stopped the agent on a task. Select a task to open it.</p>
     <label class="find">
@@ -473,7 +474,7 @@ button:disabled { opacity: .5; cursor: default; }
   <main id="list">
     <div class="empty" id="state">Loading the task list…</div>
   </main>
-  <p class="foot">Drag the dots to move a task, or focus them and use ↑ and ↓. Press / to search. · ToDoBoard v1.6.0</p>
+  <p class="foot">Drag the dots to move a task, or focus them and use ↑ and ↓. Press / to search. · ToDoBoard v1.7.0</p>
   <p class="foot">Approve merges, publishing, email and purchases in chat.</p>
 </div>
 
@@ -1075,6 +1076,13 @@ button:disabled { opacity: .5; cursor: default; }
     var state = window.todoSync, clock = document.getElementById("sync-clock");
     if (!state) return;
     var live = state.online && Date.now() - state.last < 8000;
+    var codex = document.getElementById("codex-status");
+    if (codex) {
+      codex.hidden = !window.todoCodex;
+      codex.textContent = !live ? "Codex status unavailable" : window.todoCodex === "online"
+        ? "Codex connected · Press Start to queue a task. Changes wait for review."
+        : "Codex offline · Queued tasks will wait for a worker.";
+    }
     clock.replaceChildren(el("span", "live" + (live ? "" : " off")));
     clock.appendChild(document.createTextNode((live ? "Live" : state.online ? "Delayed" : "Offline") +
       (state.last ? " · " + new Date(state.last).toLocaleTimeString() : " · no sync yet")));
