@@ -63,9 +63,28 @@ export function projectsFor(cwd = '') {
   }));
 }
 
-const rowList = (data) => Object.entries(data.docs).filter(([p]) => p.startsWith('tasks/'))
-  .map(([p, doc]) => ({ ...doc, id: p.slice(6) })) // the path is the id; a stored "id" field never overrides it
-  .sort((a, b) => (a.sectionOrder ?? 0) - (b.sectionOrder ?? 0) || (a.order ?? 0) - (b.order ?? 0));
+// Apply the release schedule to read copies only. Clearing a plan restores
+// every original task deadline, including a deadline set by the owner.
+export function rowList(data) {
+  const stages = new Map();
+  const steps = data.docs['meta/summary']?.release?.steps;
+  if (Array.isArray(steps)) for (const step of steps) {
+    if (!validDate(step?.date) || typeof step.name !== 'string' || !Array.isArray(step.tasks)) continue;
+    for (const id of step.tasks) stages.set(id, step);
+  }
+  return Object.entries(data.docs).filter(([p]) => p.startsWith('tasks/'))
+    .map(([p, doc]) => {
+      const row = { ...doc, id: p.slice(6) };
+      delete row.releaseStage;
+      const stage = stages.get(row.id);
+      if (stage && !isClosed(row)) {
+        row.releaseStage = stage.name;
+        if (!validDate(row.deadline) || stage.date < row.deadline) row.deadline = stage.date;
+      }
+      return row;
+    })
+    .sort((a, b) => (a.sectionOrder ?? 0) - (b.sectionOrder ?? 0) || (a.order ?? 0) - (b.order ?? 0));
+}
 
 export function rowsOf(key) {
   const { file } = findList(key);
@@ -333,6 +352,7 @@ export function getDoc(key, id) {
 /// A row as a short card with everything a session needs to start on it.
 export function cardOf(row, rows, at = Date.now()) {
   const out = [formatRow(row, rows, at)];
+  if (row.releaseStage) out.push(`Release step: ${row.releaseStage}`);
   if (!isClosed(row)) out.push(`Agent effort: ${effortFor(row)}${['low','medium','high'].includes(row.effort) ? '' : ' (auto)'}`);
   if (row.note) out.push(`Note: ${row.note}`);
   const list = (v) => (Array.isArray(v) ? v : v ? [v] : []).map(String);
@@ -702,6 +722,7 @@ export function briefsFor(rows, { max = 4, label = 'the to-do list', key = 'list
     const effort = effortFor(row);
     const prompt = [
       `Agent effort: ${effort}. Pace: ${row.pace || 'normal'}.${validDate(row.deadline) ? ' Deadline: ' + row.deadline + '.' : ''}`,
+      ...(row.releaseStage ? [`Release step: ${row.releaseStage}`] : []),
       `You work row ${no} "${row.title}" of ${label}, and only that row. Use the todoboard MCP tools and pass agent: "${agent}" on every call.`,
       `1. todo_claim row "${no}". If it is refused, reply "${no} not started: <reason>" and stop.`,
       `2. todo_get row "${no}": read Done when, Verify, Files, Not part of this, the owner's notes and the log.`,

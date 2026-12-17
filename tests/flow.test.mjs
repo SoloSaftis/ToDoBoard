@@ -47,3 +47,46 @@ test('flow drill-down opens the selected task on the correct board tab', async (
     assert.equal(get('filters').children.at(-1)['aria-pressed'], String(id === 'b'));
   }
 });
+
+test('release follows evidence, waits for missing tasks and links through to History', async () => {
+  const { get, send, summary } = await board();
+  const rows = [{ id:'build', title:'Build', status:'done' }, { id:'check', title:'Check', status:'waiting' }];
+  const release = { name:'Alpha', deadline:'2030-01-03T18:00', steps:[
+    {name:'Package',date:'2030-01-01',tasks:['build']},
+    {name:'Walkthrough',date:'2030-01-03',tasks:['check']}
+  ] };
+  send(rows);
+  summary({ release });
+  const stages = get('flow-stages'), detail = get('release-detail');
+  assert.equal(get('flow-title').textContent,'Alpha');
+  assert.match(detail.textContent,/Walkthrough · Waiting.*2030.*18:00.*left/);
+  assert.equal(stages.children[1]['aria-current'],'step');
+  assert.equal(get('flow-progress').textContent,'1 of 2 steps done');
+  stages.children[0].events.click();
+  get('flow-tasks').all.find(n=>n.tag==='button').events.click();
+  assert.equal(get('list').all.find(n=>n.dataset.id==='build').open,true);
+  send(rows.slice(0,1));
+  assert.match(detail.textContent,/Check links/);
+  send([rows[0],{...rows[1],status:'dropped'}]);
+  assert.match(detail.textContent,/Check links/);
+  send([rows[0],{...rows[1],status:'done'}]);
+  assert.match(detail.textContent,/All steps complete/);
+  get('switch-flow').events.click();
+  assert.equal(stages.children.length,4);
+  get('switch-flow').events.click();
+  assert.equal(stages.children.length,2);
+  summary({release:null});
+  assert.equal(get('flow-title').textContent,'Task flow');
+  assert.equal(detail.hidden,true);
+});
+
+test('release cutoff includes the local hour and refreshes while the board stays open', async () => {
+  const { get, send, summary, tick } = await board();
+  const d = new Date(120000);
+  const deadline = new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
+  send([{ id:'work', status:'todo' }]);
+  summary({release:{name:'Next',deadline,steps:[{name:'Test',date:deadline.slice(0,10),tasks:['work']}]}});
+  assert.match(get('release-detail').textContent,/1m left/);
+  tick();
+  assert.match(get('release-detail').textContent,/Overdue.*Deadline passed/);
+});

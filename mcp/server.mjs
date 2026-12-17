@@ -20,7 +20,7 @@ import {
 } from '../server/lists.mjs';
 import { config, findList } from '../server/store.mjs';
 
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 const CWD = process.env.TODO_CWD || process.cwd();
 let me = process.env.TODO_SESSION || null;
 // This process's own id on its claims: they belong to this session whatever it calls itself,
@@ -220,7 +220,7 @@ const TOOLS = [
     } },
   { name: 'todo_done', description: 'Finish several rows in one write when a release ships them: status done, section Done at its end, doneAt, the version, and evidence (default "released in <version>"). Give version or evidence. A row already done keeps its place and doneAt; an unknown row, or one another session holds, refuses the whole call. For one row you worked on, use todo_finish.',
     inputSchema: object({ agent: AGENT, project: PROJECT, by: BY, rows: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 100, description: 'Row numbers or ids.' },
-      version: { type: 'string', description: 'The release that shipped them, for example "1.4.0".' }, evidence: { type: 'string', description: 'How the release was checked, if not just the version.' }, note: { type: 'string', description: 'Replaces each row\'s note.' } }, ['rows']),
+      version: { type: 'string', description: 'The release that shipped them, for example "1.5.0".' }, evidence: { type: 'string', description: 'How the release was checked, if not just the version.' }, note: { type: 'string', description: 'Replaces each row\'s note.' } }, ['rows']),
     run: (a) => {
       const key = project(a, true); const by = who(a);
       const evidence = typeof a.evidence === 'string' && a.evidence.trim() ? a.evidence.trim() : a.version ? `released in ${a.version}` : '';
