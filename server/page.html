@@ -1,24 +1,69 @@
 <title>__LIST_LABEL__</title>
 <meta name="claude:viewport-fit-sides" content="cover">
+<script id="board-theme">
+(function () {
+  const key = 'todoboard-theme';
+  const root = document.documentElement;
+  const options = ['system', 'light', 'dark'];
+  function apply(value) {
+    const mode = options.includes(value) ? value : 'system';
+    if (mode === 'system') root.removeAttribute('data-theme');
+    else root.setAttribute('data-theme', mode);
+    for (const name of options) {
+      const button = document.getElementById('theme-' + name);
+      if (button) button.setAttribute('aria-pressed', String(name === mode));
+    }
+  }
+  function restore() {
+    try { apply(localStorage.getItem(key)); } catch { apply('system'); }
+  }
+  restore();
+  function bind() {
+    restore();
+    for (const name of options) {
+      document.getElementById('theme-' + name).addEventListener('click', () => {
+        apply(name);
+        try { localStorage.setItem(key, name); } catch { /* Session only. */ }
+      });
+    }
+    window.addEventListener('storage', event => {
+      if (event.key === key || event.key === null) restore();
+    });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind, { once: true });
+  else bind();
+})();
+</script>
 <style>
 /* Layout: one narrow column. Status header with the last-update clock, an "add a task" box,
    filter chips, then sections of task cards. Each card opens into its steps, the owner's
    decision buttons and notes. State is shown by shape (box) + pill, not colour alone. */
 :root {
-  --bg: #f4f6fa; --surface: #ffffff; --raised: #f8fafc; --line: #d9dfe8; --fg: #141a26; --muted: #5a6577;
-  --done: #157a4a; --progress: #9a5800; --todo: #8b95a6; --accent: #2f6fd6; --on-accent: #ffffff;
-  --track: #e2e7ef; --alert: #c2410c;
+  color-scheme: light; accent-color: var(--accent);
+  --bg: #f6f5f1; --surface: #ffffff; --raised: #faf9f6; --line: #dedbd3; --fg: #24231f; --muted: #665f56;
+  --done: #297150; --progress: #986000; --todo: #888277; --accent: #9e4225; --on-accent: #ffffff;
+  --track: #e7e4dd; --alert: #ad2539;
   --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
   --body: Inter, "Segoe UI", system-ui, sans-serif;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-  --bg: #0f1520; --surface: #151d2b; --raised: #1a2434; --line: #263246; --fg: #eef2f8; --muted: #9aa6b8;
-  --done: #3fc487; --progress: #f0a53a; --todo: #6f7c90; --accent: #6aa5ff; --on-accent: #0f1520;
-  --track: #1f2a3b; --alert: #fb923c; color-scheme: dark } }
+  --bg: #171715; --surface: #21211e; --raised: #2a2925; --line: #44413b; --fg: #f6f3ea; --muted: #beb8ad;
+  --done: #82d3a4; --progress: #efc06a; --todo: #a6a193; --accent: #ffa580; --on-accent: #281912;
+  --track: #393732; --alert: #ff939e; color-scheme: dark } }
 :root[data-theme="dark"] {
-  --bg: #0f1520; --surface: #151d2b; --raised: #1a2434; --line: #263246; --fg: #eef2f8; --muted: #9aa6b8;
-  --done: #3fc487; --progress: #f0a53a; --todo: #6f7c90; --accent: #6aa5ff; --on-accent: #0f1520;
-  --track: #1f2a3b; --alert: #fb923c; color-scheme: dark }
+  --bg: #171715; --surface: #21211e; --raised: #2a2925; --line: #44413b; --fg: #f6f3ea; --muted: #beb8ad;
+  --done: #82d3a4; --progress: #efc06a; --todo: #a6a193; --accent: #ffa580; --on-accent: #281912;
+  --track: #393732; --alert: #ff939e; color-scheme: dark }
+a { color: var(--accent); }
+::selection { background: var(--accent); color: var(--on-accent); }
+.heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; }
+.heading h1 { min-width: 0; overflow-wrap: anywhere; }
+.theme { display: inline-flex; gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.theme button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; background: transparent; color: var(--muted); border: 0; font-size: 13px; padding: 8px 10px; }
+.theme button:hover { background: var(--raised); color: var(--fg); }
+.theme button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+.theme svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.7; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+@media (max-width: 480px) { .theme { width: 100%; box-sizing: border-box; } .theme button { flex: 1; padding: 10px 4px; } }
 body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px; line-height: 1.5; }
 .wrap { max-width: 860px; margin: 0 auto; padding-block: 28px 56px;
   padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
@@ -181,7 +226,14 @@ button.recommended { border-color: var(--accent); }
 
 <div class="wrap">
   <header>
-    <h1><span class="mark" aria-hidden="true"></span>__LIST_LABEL__</h1>
+    <div class="heading">
+      <h1><span class="mark" aria-hidden="true"></span>__LIST_LABEL__</h1>
+      <div class="theme" role="group" aria-label="Appearance">
+        <button type="button" id="theme-system" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M12 18v3m-4 0h8"/></svg>System</button>
+        <button type="button" id="theme-light" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>Light</button>
+        <button type="button" id="theme-dark" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 14A9.5 9.5 0 0 1 10 3a9.5 9.5 0 1 0 11 11Z"/></svg>Dark</button>
+      </div>
+    </div>
     <div class="bar" role="img" id="bar" aria-label="Progress"><i class="d" id="bar-d" style="width:0"></i><i class="p" id="bar-p" style="width:0"></i></div>
     <div class="counts" id="counts"></div>
     <dl class="status">
