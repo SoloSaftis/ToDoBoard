@@ -1,47 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-
-// Run the canonical page with an in-memory snapshot feed and controllable clock.
-async function board(save) {
-  const html = readFileSync(new URL('../server/page.html', import.meta.url), 'utf8');
-  const ids = new Map(), timers = new Map();
-  let snapshot, clock = 100000;
-  class Element {
-    constructor(tag) { this.tag = tag; }
-    dataset = {}; style = {}; children = []; events = {}; textContent = '';
-    setAttribute(name,value) { this[name] = value; }
-    select() { this.selected = true; }
-    appendChild(child) { this.children.push(child); return child; }
-    replaceChildren(...children) { this.children = children; }
-    addEventListener(event, fn) { this.events[event] = fn; }
-    contains(node) { return this === node || this.children.some(c => c.contains(node)); }
-    get childNodes() { return this.children; }
-    get all() { return [this, ...this.children.flatMap(child => child.all)]; }
-    get text() { return this.all.map(c => c.textContent).join(' '); }
-    querySelector(selector) {
-      const task = this.all.find(c => selector.includes('data-id="' + c.dataset.id + '"'));
-      return task?.children.find(c => c.tag === 'summary');
-    }
-    focus() { document.activeElement = this; }
-  }
-  const get = id => ids.get(id);
-  for (const [, id] of html.matchAll(/ id="([\w-]+)"/g)) ids.set(id, new Element('div'));
-  const events = {};
-  const document = { addEventListener(name, fn) { events[name] = fn; }, getElementById: get, createElement: tag => new Element(tag),
-    createTextNode: textContent => Object.assign(new Element('text'), { textContent }),
-    createDocumentFragment: () => new Element('fragment') };
-  const db = { collection: () => ({ onSnapshot(fn) { snapshot = fn; } }), doc: () => ({ onSnapshot() {}, set: save }) };
-  vm.runInNewContext(html.split('<script>')[1].split('</script>')[0], {
-    document, location: { pathname: '/demo' }, window: { claude: { use: async () => db } },
-    Date: class extends Date { static now() { return clock; } },
-    CSS: { escape: String }, clearTimeout() {}, setTimeout() {}, setInterval(fn, ms) { timers.set(ms, fn); },
-  });
-  await Promise.resolve();
-  return { get, events, document, send(rows) { snapshot({ docs: rows.map(row => ({ id: row.id, data: () => row })) }); },
-    tick() { clock += 30000; timers.get(30000)(); } };
-}
+import { board } from '../test-support/board.mjs';
 
 test('Agents groups multiple tasks, opens a row, expires claims without writes and reflects releases', async () => {
   const { get, send, tick } = await board();
@@ -206,4 +166,43 @@ test('pending Inbox writes cannot erase the next draft or submit twice', async (
   assert.equal(get('add-title').value, 'Second');
   assert.equal(get('add-send').disabled, false);
   assert.match(get('add-msg').text, /First/);
+});
+
+test('agent search follows live status, links past tasks and leaves the task filters alone', async () => {
+  const { get, events, document, send, tick } = await board();
+  const rows = [
+    { id: 'rollout', no: 19, title: 'Ship update', claim: { by: 'Iris', at: 95000, until: 125000, session: 'private-key' } },
+    { id: 'legacy-ui', no: 7, label: 'UI-A', title: 'Review layout', status: 'done', doneBy: 'Iris', doneAt: 70000 },
+    { id: 'other', title: 'Active layout', createdBy: 'Kai' }
+  ];
+  send(rows);
+  const search = get('agent-search'), list = get('agent-list');
+  const names = () => list.all.filter(n => n.tag === 'h3').map(n => n.textContent);
+  function find(value) { search.value = value; search.events.input(); return names(); }
+  get('filters').children.at(-1).events.click();
+  get('search').value = 'separate task search';
+  search.focus();
+  for (const value of [' IRIS ', 'Active', 'iris 019', 'ship update', 'legacy-ui', 'ui-a', '007']) {
+    assert.deepEqual(find(value), ['Iris'], value);
+  }
+  assert.match(list.text, /Review layout/);
+  assert.equal(get('agent-results').textContent, '1 of 2 agents');
+  assert.deepEqual(find('idle'), ['Kai']);
+  assert.deepEqual(find('private-key'), []);
+  assert.match(get('agent-results').textContent, /No matching agents/);
+  assert.deepEqual(find('active'), ['Iris']);
+  send(rows);
+  tick();
+  assert.deepEqual(names(), []);
+  assert.deepEqual(find('stopped'), ['Iris']);
+  assert.equal(document.activeElement, search);
+  events.keydown({ key: 'Escape', target: search, preventDefault() {} });
+  assert.equal(search.value, '');
+  assert.equal(document.activeElement, search);
+  assert.deepEqual(names(), ['Iris', 'Kai']);
+  assert.equal(get('search').value, 'separate task search');
+  assert.equal(get('filters').children.at(-1)['aria-pressed'], 'true');
+  find('007');
+  list.all.find(n => n.tag === 'button' && n.text.includes('Review layout')).events.click();
+  assert.equal(get('list').all.find(n => n.dataset.id === 'legacy-ui').open, true);
 });

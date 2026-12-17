@@ -1,3 +1,4 @@
+import { effortFor, today, validDate } from './planning.mjs';
 // What the command-line tool and the MCP server both do with a list. One place, so they
 // cannot drift apart.
 //
@@ -112,15 +113,23 @@ export function notReady(row, rows, by, at = Date.now()) {
   return null;
 }
 
-/// Ready rows, best first: own running work, then "do next", priority, then the owner's order.
-export function readyRows(rows, by, at = Date.now()) {
+// Scheduling never makes a blocked row eligible or preempts a live claim.
+export function readyRows(rows, by, at = Date.now(), effort) {
+  if (effort !== undefined && !['low','medium','high'].includes(effort)) throw new Error('Select low, medium or high effort.');
+  const day = today(at);
   const mine = (row) => (holds(liveClaim(row, at), by) ? 0 : 1);
-  return rows.filter((row) => !notReady(row, rows, by, at))
-    .map((row, index) => ({ row, index }))
+  return rows.filter(row => !notReady(row, rows, by, at) && (!effort || effortFor(row) === effort))
+    .map((row, index) => {
+      const date = validDate(row.deadline) ? row.deadline : '';
+      const due = !date || date > day ? 2 : date === day ? 1 : 0;
+      const pace = row.pace === 'fast' ? -1 : row.pace === 'relaxed' ? 1 : 0;
+      return { row, index, due, date: date || '9999-12-31', pace };
+    })
     .sort((a, b) => mine(a.row) - mine(b.row)
       || (a.row.doNext ? 0 : 1) - (b.row.doNext ? 0 : 1)
+      || a.due - b.due
       || (PRIORITY_RANK[a.row.priority] ?? 2) - (PRIORITY_RANK[b.row.priority] ?? 2)
-      || a.index - b.index)
+      || a.pace - b.pace || a.date.localeCompare(b.date) || a.index - b.index)
     .map(({ row }) => row);
 }
 
@@ -131,6 +140,8 @@ export function formatRow(row, rows = [], at = Date.now()) {
   if (row.priority && row.priority !== 'normal') marks.push(row.priority);
   if (row.doNext && !isClosed(row)) marks.push('next');
   if (!isClosed(row)) {
+    if (validDate(row.deadline)) marks.push((row.deadline < today(at) ? 'overdue ' : 'due ') + row.deadline);
+    if (['fast','relaxed'].includes(row.pace)) marks.push(row.pace + ' pace');
     const claim = liveClaim(row, at);
     if (claim) marks.push(`claimed: ${claim.by}`);
     const blockers = blockersOf(row, rows);
@@ -139,6 +150,26 @@ export function formatRow(row, rows = [], at = Date.now()) {
     if (ownersJob(row)) marks.push('owner does it');
   }
   return `${numberOf(row).padEnd(3)} ${String(row.status).padEnd(11)} ${String(row.section).padEnd(22)} ${row.id}  ${row.title}${subs}${marks.length ? `  (${marks.join('; ')})` : ''}`;
+}
+
+// Search readable task fields only. Never index private claim/session tokens.
+export function searchLines(key, query, { section, all = false } = {}) {
+  if (typeof query !== 'string' || !query.trim()) throw new Error('Enter a search query.');
+  const fold = (text) => text.normalize('NFC').toLowerCase();
+  const words = fold(cap(query, 256, 'Query')).trim().split(/\s+/);
+  const { rows } = rowsOf(key);
+  const at = Date.now();
+  const hits = rows.filter((r) => {
+    if ((!all && isClosed(r)) || (section && section !== r.section)) return false;
+    const log = Array.isArray(r.log) ? r.log : [];
+    const fields = [numberOf(r), pad(r.no), r.id, r.title, r.section, r.status, r.deadline, r.pace, effortFor(r), r.note, r.ledger,
+      r.pr, r.owner, r.claim?.by, r.createdBy, r.stopped?.by, r.decision?.from, r.doneBy, r.decision?.question, r.decision?.answer,
+      r.acceptance, r.verify, r.evidence, ...subsOf(r).map(s => s.title),
+      ...notesOf(r).map(c => c.text), ...log.flatMap(l => [l?.by, l?.text])];
+    const text = fold(fields.flat().filter(v => typeof v === 'string' || typeof v === 'number').join(' '));
+    return words.every(word => text.includes(word));
+  });
+  return hits.length ? hits.map(r => formatRow(r, rows, at)) : ['No matching tasks.'];
 }
 
 /// One line per row. Finished rows are left out unless `all`: they cost tokens and rarely matter.
@@ -302,6 +333,7 @@ export function getDoc(key, id) {
 /// A row as a short card with everything a session needs to start on it.
 export function cardOf(row, rows, at = Date.now()) {
   const out = [formatRow(row, rows, at)];
+  if (!isClosed(row)) out.push(`Agent effort: ${effortFor(row)}${['low','medium','high'].includes(row.effort) ? '' : ' (auto)'}`);
   if (row.note) out.push(`Note: ${row.note}`);
   const list = (v) => (Array.isArray(v) ? v : v ? [v] : []).map(String);
   const acceptance = list(row.acceptance);
@@ -450,11 +482,12 @@ function onRow(key, ref, change) {
 }
 
 /// Claim a row for `by` (or renew the claim). Refused when another session holds it or the row is not ready.
-export function claimRow(key, ref, by, { minutes = LEASE_MINUTES, note } = {}) {
+export function claimRow(key, ref, by, { minutes = LEASE_MINUTES, note, effort } = {}) {
   if (!nameOf(by)) throw new Error('A claim needs a session name (by)');
   cap(note, 1000, 'The note');
   const lease = Math.min(Math.max(Number(minutes) || LEASE_MINUTES, 5), 240);
   return onRow(key, ref, (doc, row, rows, stamp) => {
+    if (effort && effortFor(row) !== effort) throw new Error('Agent effort changed. Pick again.');
     const why = notReady(row, rows, by, Date.parse(stamp));
     if (why) throw new Error(`${numberOf(row)} cannot be claimed: ${why}`);
     const stopped = doc.stopped;
@@ -666,7 +699,9 @@ export function briefsFor(rows, { max = 4, label = 'the to-do list', key = 'list
   return picked.map((row) => {
     const no = numberOf(row);
     const agent = `t${no}`;
+    const effort = effortFor(row);
     const prompt = [
+      `Agent effort: ${effort}. Pace: ${row.pace || 'normal'}.${validDate(row.deadline) ? ' Deadline: ' + row.deadline + '.' : ''}`,
       `You work row ${no} "${row.title}" of ${label}, and only that row. Use the todoboard MCP tools and pass agent: "${agent}" on every call.`,
       `1. todo_claim row "${no}". If it is refused, reply "${no} not started: <reason>" and stop.`,
       `2. todo_get row "${no}": read Done when, Verify, Files, Not part of this, the owner's notes and the log.`,
@@ -678,7 +713,7 @@ export function briefsFor(rows, { max = 4, label = 'the to-do list', key = 'list
       'Never merge, publish, push, send or buy anything: those need the owner in chat.',
       `Last, reply to the top chat in at most three lines: "${no} done | asked | stopped", the evidence or the question, and anything the owner should know.`,
     ].join('\n');
-    return { no, id: row.id, title: row.title, agent, prompt };
+    return { no, id: row.id, title: row.title, agent, effort, prompt };
   });
 }
 

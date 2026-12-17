@@ -3,6 +3,7 @@
 // same way: whole-file read, change, atomic replace, all under a lock file so that two
 // sessions (or a session and the page) writing in the same instant cannot lose each other's
 // change. No dependencies.
+import { checkPlan } from './planning.mjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -210,6 +211,10 @@ export function writeInto(data, op, docPath, body) {
   if (JSON.stringify(body).length > 262144) throw new Error('The document is too large');
   checkKeys(body);
   const { $expect: expect, $append: append, ...rest } = body;
+  if (docPath.startsWith('tasks/')) {
+    checkPlan(rest);
+    if (isObject(append) && ['deadline','pace','effort'].some(k => Object.hasOwn(append, k))) throw new Error('Planning fields cannot be appended.');
+  }
   if (op === 'set') {
     // A new row whose number is already taken (the page numbers from a copy) gets the next free one.
     if (docPath.startsWith('tasks/') && !data.docs[docPath] && rest.no != null

@@ -97,7 +97,7 @@ h1 .mark::after { content: ""; width: 14px; height: 7px; border: solid var(--on-
 .add form { display: flex; flex-direction: column; gap: 10px; padding: 16px; }
 .add .hint { color: var(--muted); font-size: 13px; margin: 0; }
 label.f { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
-input[type="text"], input[type="search"], textarea, select { font: inherit; color: var(--fg); background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; width: 100%; box-sizing: border-box; min-width: 0; }
+input[type="text"], input[type="search"], input[type="date"], textarea, select { font: inherit; color: var(--fg); background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; width: 100%; box-sizing: border-box; min-width: 0; }
 textarea { resize: vertical; min-height: 64px; }
 .row-f { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
 .row-f label.f { flex: 1 1 160px; }
@@ -153,6 +153,10 @@ body.is-dragging { user-select: none; -webkit-user-select: none; cursor: grabbin
 .pill.urgent { border-color: var(--accent); color: var(--accent); }
 .pill.soon { border-color: var(--accent); color: var(--accent); }
 .tools label { font-size: 13px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+.tools .planning { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); gap: 8px; flex-basis: 100%; }
+.tools .planning label { flex-direction: column; align-items: stretch; min-width: 0; gap: 4px; }
+.tools .planning select, .tools .planning input { padding: 6px 8px; width: 100%; min-height: 34px; }
+.pill.overdue { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .tools select { width: auto; padding: 4px 8px; font-size: 13px; }
 .task > summary::-webkit-details-marker { display: none; }
 .task > summary:focus-visible { outline-offset: -2px; }
@@ -216,6 +220,29 @@ body.is-dragging { user-select: none; -webkit-user-select: none; cursor: grabbin
 .pill.working { border-color: var(--accent); color: var(--accent); }
 .pill.blocked { border-style: dashed; border-color: var(--accent); color: var(--accent); }
 .pill.expired { border-style: dashed; border-color: var(--accent); color: var(--accent); }
+.flow { background: var(--surface); border-radius: 14px; padding: 14px 16px 16px; }
+.flow h2 { font: 700 18px/1.35 var(--display); margin: 0; }
+.flow .heading { gap: 4px 12px; margin-bottom: 12px; }
+#flow-progress { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 14px; }
+#flow-stages { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 20px; }
+.flow-stage { position: relative; display: grid; gap: 6px; padding: 10px 12px; text-align: left; color: var(--fg); font-size: 14px; border: 1px solid var(--line); background: var(--raised); }
+.flow-stage:not(:last-child)::after { content: ""; position: absolute; top: 50%; right: -14px; width: 6px; height: 6px; transform: translateY(-50%) rotate(45deg); border: solid var(--muted); border-width: 1.5px 1.5px 0 0; }
+.flow-stage[aria-expanded="true"], .flow-stage:hover { border-color: var(--fg); }
+.flow-stage[aria-expanded="true"] { box-shadow: inset 0 0 0 1px var(--fg); }
+.flow-stage b { font: 700 24px/1 var(--display); font-variant-numeric: tabular-nums; }
+.flow-track { display: block; height: 4px; border-radius: 4px; background: var(--track); overflow: hidden; }
+.flow-track i { display: block; height: 100%; background: var(--fg); }
+.flow-stage.in_progress i { background: var(--bar-active); }
+.flow-stage.done i { background: var(--done); }
+#flow-tasks:not([hidden]) { display: grid; margin-top: 12px; max-height: 240px; overflow: auto; }
+#flow-tasks button { text-align: left; overflow-wrap: anywhere; border: 0; border-radius: 6px; min-height: 44px; background: transparent; font-weight: 500; }
+#flow-tasks button:hover { background: var(--raised); }
+#flow-tasks button:focus-visible { outline-offset: -2px; }
+@media (max-width: 620px) {
+  #flow-stages { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; }
+  .flow-stage::after { display: none; }
+  .flow-stage { padding: 10px; }
+}
 .agents > summary { display: grid; grid-template-columns: auto minmax(0,1fr) auto; min-height: 30px; }
 .agent-state { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .agent-state::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--agent-active); }
@@ -224,6 +251,9 @@ body.is-dragging { user-select: none; -webkit-user-select: none; cursor: grabbin
 .agent h3 .agent-state { font: 600 13px/1.4 var(--body); color: var(--fg); }
 #agent-count { display: flex; flex-wrap: wrap; gap: 4px 14px; justify-content: flex-end; margin-left: auto; font-size: 13px; color: var(--muted); font-weight: 500; }
 .agents .hint { padding: 0 16px 12px; }
+.agents .find { margin: 0 16px; }
+.agents .find input[type="search"] { background: var(--raised); border: 1px solid var(--line); padding-right: 12px; }
+#agent-results:not(:empty) { display: block; margin: 8px 16px 0; }
 #agent-list { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,320px),1fr)); gap: 10px; padding: 16px; }
 .agent { background: var(--raised); border: 1px solid var(--line); border-radius: 9px; padding: 12px; overflow-wrap: anywhere; }
 .agent h3 { display: flex; align-items: center; justify-content: space-between; gap: 8px; font: 700 18px/1.4 var(--display); margin: 0; }
@@ -255,7 +285,7 @@ button:disabled { opacity: .5; cursor: default; }
 .task .pill { max-width: 100%; box-sizing: border-box; white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 760px), (pointer: coarse) {
   button, button.small, .theme button, .filters button, .agent button, select, input, .tools select, .for-agent > summary { min-height: 44px; }
-  input[type="text"], input[type="search"], select, textarea { font-size: 16px; }
+  input[type="text"], input[type="search"], input[type="date"], select, textarea { font-size: 16px; }
   .find kbd { display: none; }
   .find input[type="search"] { padding-right: 10px; }
   .filters { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); }
@@ -266,6 +296,7 @@ button:disabled { opacity: .5; cursor: default; }
   .inner { padding: 10px 16px 18px; }
   .tools label { flex-wrap: wrap; max-width: 100%; }
   .tools select { max-width: 100%; }
+  .tools .planning select, .tools .planning input { min-height: 44px; font-size: 16px; }
   .agent button { text-align: left; }
 }
 @media (max-width: 540px) {
@@ -304,6 +335,14 @@ button:disabled { opacity: .5; cursor: default; }
     <div class="bar" role="img" id="bar" aria-label="Progress"><i class="d" id="bar-d" style="width:0"></i><i class="p" id="bar-p" style="width:0"></i><i class="open" id="bar-open" style="width:0"></i></div>
     <div class="counts" id="counts"></div>
   </header>
+  <section class="flow" aria-labelledby="flow-title">
+    <div class="heading">
+      <h2 id="flow-title">Task flow</h2>
+      <span id="flow-progress" role="status">Loading…</span>
+    </div>
+    <div id="flow-stages" role="group" aria-label="Show tasks by status"></div>
+    <div id="flow-tasks" role="region" hidden></div>
+  </section>
   <details class="add agents" id="agents">
     <summary>Agents <span id="agent-count" role="status">Loading…</span></summary>
     <dl class="status">
@@ -311,6 +350,11 @@ button:disabled { opacity: .5; cursor: default; }
       <dt>Now</dt><dd id="now">–</dd>
     </dl>
     <p class="hint">Active agents have a current claim. Idle agents have no current assignment. Stopped means a claim expired or you stopped the agent on a task. Select a task to open it.</p>
+    <label class="find">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+      <input type="search" id="agent-search" placeholder="Name, status or task" aria-label="Search agents by name, status or task" aria-controls="agent-list">
+    </label>
+    <span class="foot" id="agent-results" role="status"></span>
     <div id="agent-list"></div>
   </details>
   <section class="asks" id="asks" hidden aria-label="Questions for you"></section>
@@ -350,7 +394,28 @@ button:disabled { opacity: .5; cursor: default; }
           <select id="add-priority">
             <option value="normal">When it fits</option>
             <option value="soon">Soon</option>
-            <option value="urgent">Before anything else</option>
+            <option value="urgent">Urgent</option>
+            <option value="later">Later</option>
+          </select>
+        </label>
+      </div>
+      <div class="row-f">
+        <label class="f" for="add-deadline">Deadline (optional)
+          <input type="date" id="add-deadline" min="0001-01-01" max="9999-12-31">
+        </label>
+        <label class="f" for="add-pace">Pace
+          <select id="add-pace">
+            <option value="relaxed">Relaxed</option>
+            <option value="normal" selected>Normal</option>
+            <option value="fast">Fast</option>
+          </select>
+        </label>
+        <label class="f" for="add-effort">Agent effort
+          <select id="add-effort">
+            <option value="auto">Auto</option>
+            <option value="low">Low</option>
+            <option value="medium">Medium</option>
+            <option value="high">High</option>
           </select>
         </label>
         <button type="submit" class="primary" id="add-send">Add to inbox</button>
@@ -363,7 +428,7 @@ button:disabled { opacity: .5; cursor: default; }
   <main id="list">
     <div class="empty" id="state">Loading the task list…</div>
   </main>
-  <p class="foot">Drag the dots to move a task, or focus them and use ↑ and ↓. Press / to search. · ToDoBoard v1.3.0</p>
+  <p class="foot">Drag the dots to move a task, or focus them and use ↑ and ↓. Press / to search. · ToDoBoard v1.4.0</p>
   <p class="foot">Approve merges, publishing, email and purchases in chat.</p>
 </div>
 
@@ -382,8 +447,18 @@ button:disabled { opacity: .5; cursor: default; }
   function quiet(t) { var d = changedAt(t); return st(t.status) === "in_progress" && !!d && Date.now() - d.getTime() > QUIET_DAYS * 864e5; }
   function label(t) { return t.label ? String(t.label) : (t.no != null ? pad(t.no) : ""); }
   function openQuestion(t) { return !!(t.decision && t.decision.question && !t.decision.answer) && !closed(t); }
+  function effortFor(t) {
+    if (['low', 'medium', 'high'].includes(t.effort)) return t.effort;
+    const count = key => Array.isArray(t[key]) ? t[key].length : 0;
+    const title = String(t.title || '');
+    if (count('files') >= 4 || count('subtasks') >= 5 ||
+        /\b(security|auth|encryption|migration|firmware|kernel|boot|recovery|firewall|vpn|rollback|architecture)\b/i.test(title)) return 'high';
+    if (t.kind !== 'bug' && count('files') <= 1 && count('subtasks') <= 1 &&
+        /\b(typos?|spelling|copyedit|rename|readme|labels?|formatting)\b/i.test(title)) return 'low';
+    return 'medium';
+  }
   function hay(t) {
-    var parts = [t.title, t.note, label(t), t.no != null ? pad(t.no) : "", t.ledger, t.pr ? "#" + t.pr : "", t.section,
+    var parts = [t.title, t.id, t.deadline, t.pace, effortFor(t), t.note, label(t), t.no != null ? pad(t.no) : "", t.ledger, t.pr ? "#" + t.pr : "", t.section,
       t.decision && t.decision.question, t.decision && t.decision.answer, t.evidence, t.doneBy, t.claim && t.claim.by];
     notesOf(t).forEach(function (c) { parts.push(c.text); });
     subsOf(t).forEach(function (s) { parts.push(s.title); });
@@ -421,8 +496,8 @@ button:disabled { opacity: .5; cursor: default; }
     (tasks || []).forEach(function (t) { var n = String(t.section || "Other"); if (!seen[n]) { seen[n] = 1; out.push({ name: n, order: num(t.sectionOrder) }); } });
     return out.sort(function (a, b) { return a.order - b.order; });
   }
-  var PRIORITY = { urgent: "before anything else", soon: "soon", later: "later" };
-  var PRIORITY_CHOICES = [["urgent", "Before anything else"], ["soon", "Soon"], ["normal", "When it fits"], ["later", "Later"]];
+  var PRIORITY = { urgent: "urgent", soon: "soon", later: "later" };
+  var PRIORITY_CHOICES = [["urgent", "Urgent"], ["soon", "Soon"], ["normal", "When it fits"], ["later", "Later"]];
   var drag = null;
   var refocus = null; // a row whose summary gets focus back after the next repaint
   function num(v) { return Number(v) || 0; }
@@ -542,14 +617,55 @@ button:disabled { opacity: .5; cursor: default; }
       function (e) { if (msg) say(msg, e && e.code === "conflict" ? "The agent changed this task a moment ago. Look at it again and choose once more." : "Could not save. You need edit access to this list; try again when signed in.", true); return false; });
   }
 
+  function planningField(t, key, caption, choices, fallback, msg) {
+    var label = el("label", null, caption), field = el(choices ? "select" : "input");
+    field.id = key + "-" + t.id;
+    if (choices) {
+      choices.forEach(function (value) {
+        var option = el("option", null, value.charAt(0).toUpperCase() + value.slice(1));
+        option.value = value; field.appendChild(option);
+      });
+      field.value = choices.includes(t[key]) ? t[key] : fallback;
+    } else {
+      field.type = "date"; field.min = "0001-01-01"; field.max = "9999-12-31";
+      field.value = t.deadline || "";
+    }
+    field.addEventListener("change", function () {
+      if (field.reportValidity && !field.reportValidity()) return;
+      var patch = { planningBy: "owner", $expect: { $open: true } };
+      patch[key] = field.value;
+      write(t.id, patch, msg, caption + " saved.");
+    });
+    label.appendChild(field);
+    return label;
+  }
+
+  function planningBadges(title, t) {
+    if (closed(t)) return;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(t.deadline)) {
+      var date = new Date(t.deadline + "T00:00:00Z");
+      if (Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === t.deadline) {
+        var now = new Date(Date.now());
+        var today = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+        var overdue = t.deadline < today;
+        var badge = el("time", overdue ? "pill overdue" : "pill", t.deadline === today ? "Due today" :
+          (overdue ? "Overdue " : "Due ") + t.deadline);
+        badge.dateTime = t.deadline; title.appendChild(badge);
+      }
+    }
+    if (t.pace === "fast" || t.pace === "relaxed") title.appendChild(el("span", "pill", t.pace + " pace"));
+    title.appendChild(el("span", "pill", effortFor(t) + " effort"));
+  }
+
   // Group by the public name only. Never show the private claim session identifier.
   function agentRoster(rows, now) {
     var people = new Map();
     rows.forEach(function (row) {
       function record(name, stamp, text, stopped) {
         if (typeof name !== "string" || !name.trim() || name === "owner") return;
-        if (!people.has(name)) people.set(name, { name: name, active: [], expired: [] });
+        if (!people.has(name)) people.set(name, { name: name, active: [], expired: [], related: new Set() });
         var agent = people.get(name), at = when(stamp);
+        agent.related.add(row);
         if (!agent.last || (at && at >= agent.last.at)) agent.last = { row: row, at: at, text: text, stopped: !!stopped };
         return agent;
       }
@@ -586,6 +702,12 @@ button:disabled { opacity: .5; cursor: default; }
     paint();
   }
 
+  var agentSearch = document.getElementById("agent-search");
+  function filterAgents() {
+    if (tasks !== null) paintAgents(agentRoster(tasks, Date.now()));
+  }
+  agentSearch.addEventListener("input", filterAgents);
+
   function paintAgents(agents) {
     var count = document.getElementById("agent-count"), grid = document.getElementById("agent-list");
     function state(agent) { return agent.active.length ? "active" : agent.last.stopped ? "stopped" : "idle"; }
@@ -600,14 +722,27 @@ button:disabled { opacity: .5; cursor: default; }
       });
     }
     var focused = grid.contains(document.activeElement) ? document.activeElement.dataset.jump : null;
-    var cards = document.createDocumentFragment(), restore;
+    var cards = document.createDocumentFragment(), restore, shown = 0;
+    var query = (agentSearch.value || "").trim().toLowerCase();
+    var words = query ? query.split(/\s+/) : [];
     if (!agents.length) cards.appendChild(el("span", "foot", "No agent activity recorded yet."));
     agents.forEach(function (agent) {
+      var key = state(agent), identity = agent.name.toLowerCase() + " " + key;
+      if (words.some(function (w) { return ["active", "idle", "stopped"].includes(w) && w !== key; })) return;
+      var terms = words.filter(function (word) { return !identity.includes(word); });
+      // Match only public task identifiers and titles, including earlier assignments.
+      var matches = terms.length ? Array.from(agent.related).filter(function (row) {
+        var text = [row.title, row.id, label(row), row.no == null ? "" : pad(row.no)].join(" ").toLowerCase();
+        return terms.every(function (term) { return text.includes(term); });
+      }) : [];
+      if (terms.length && !matches.length) return;
+      shown++;
       var card = el("article", "agent"), heading = el("h3", null, agent.name);
-      var key = state(agent);
       heading.appendChild(el("span", "agent-state " + key, key[0].toUpperCase() + key.slice(1)));
       card.appendChild(heading);
+      var linked = new Set();
       function taskLink(row, caption) {
+        linked.add(row);
         var button = el("button", null, (label(row) || row.id) + " · " + (row.title || "Untitled"));
         button.type = "button";
         button.dataset.jump = JSON.stringify([agent.name, row.id]);
@@ -620,15 +755,80 @@ button:disabled { opacity: .5; cursor: default; }
       agent.expired.forEach(function (row) { taskLink(row, "Claim expired " + sinceText(row.claim.until)); });
       var last = agent.last;
       if (!agent.active.length && !agent.expired.includes(last.row)) taskLink(last.row, "Last task");
+      matches.forEach(function (row) {
+        if (!linked.has(row)) taskLink(row, "Related task");
+      });
       if (last.text && last.text !== "Claim expired") card.appendChild(el("p", null, String(last.text)));
       card.appendChild(el("small", null, "Last activity · " + (label(last.row) || last.row.id) + (last.at ? " · " + ago(last.at) : "")));
       cards.appendChild(card);
     });
+    var result = document.getElementById("agent-results");
+    var message = !query || !agents.length ? "" : shown ? shown + " of " + agents.length + " agents" : "No matching agents. Try another name, status or task.";
+    if (result.textContent !== message) result.textContent = message;
     grid.replaceChildren(cards);
     if (restore) restore.focus({ preventScroll: true });
   }
 
+  var flowStage = null;
+  function paintFlow(rows) {
+    var stages = document.getElementById("flow-stages"), panel = document.getElementById("flow-tasks");
+    var groups = { todo: [], in_progress: [], waiting: [], done: [] }, total = 0;
+    rows.forEach(function (row) {
+      var status = st(row.status);
+      if (status === "dropped") return;
+      groups[status].push(row);
+      total++;
+    });
+    var done = groups.done.length;
+    var progress = document.getElementById("flow-progress");
+    var summary = total ? done + " of " + total + " tasks done · " + Math.floor(100 * done / total) + "%" : "No tasks yet";
+    if (progress.textContent !== summary) progress.textContent = summary;
+
+    // Keep the disclosure buttons in place so a live update never steals focus.
+    var focused = panel.contains(document.activeElement) ? document.activeElement.dataset.task : null;
+    var restore, selected, links = document.createDocumentFragment();
+    [["todo", "To do"], ["in_progress", "In progress"], ["waiting", "Waiting"], ["done", "Done"]].forEach(function (stage, index) {
+      var key = stage[0], name = stage[1], items = groups[key], expanded = flowStage === key;
+      var button = stages.children[index];
+      if (!button) {
+        button = el("button", "flow-stage " + key);
+        button.type = "button";
+        button.setAttribute("aria-controls", "flow-tasks");
+        button.appendChild(el("span", null, name));
+        button.appendChild(el("b"));
+        var track = el("span", "flow-track");
+        track.setAttribute("aria-hidden", "true");
+        track.appendChild(el("i"));
+        button.appendChild(track);
+        button.addEventListener("click", function () {
+          flowStage = flowStage === key ? null : key;
+          paintFlow(tasks);
+        });
+        stages.appendChild(button);
+      }
+      button.setAttribute("aria-expanded", String(expanded));
+      button.children[1].textContent = String(items.length);
+      button.children[2].children[0].style.width = (total ? 100 * items.length / total : 0) + "%";
+      if (!expanded) return;
+      selected = button;
+      panel.setAttribute("aria-label", name + " tasks");
+      if (!items.length) links.appendChild(el("span", "foot", "No tasks in this stage."));
+      items.forEach(function (row) {
+        var link = el("button", null, (label(row) || row.id) + " · " + (row.title || "Untitled"));
+        link.type = "button";
+        link.dataset.task = row.id;
+        link.addEventListener("click", function () { openAgentTask(row.id); });
+        if (row.id === focused) restore = link;
+        links.appendChild(link);
+      });
+    });
+    panel.hidden = !selected;
+    panel.replaceChildren(links);
+    if (focused && selected) (restore || selected).focus({ preventScroll: true });
+  }
+
   function paintHeader() {
+    paintFlow(tasks || []);
     var n = { done: 0, in_progress: 0, waiting: 0, todo: 0, dropped: 0 }, total = 0, latest = null, latestRow = null;
     (tasks || []).forEach(function (t) {
       if (st(t.status) === "dropped") return;
@@ -868,8 +1068,13 @@ button:disabled { opacity: .5; cursor: default; }
       var lab = el("label", null, "Priority "), sel = el("select"); sel.id = "prio-" + t.id;
       PRIORITY_CHOICES.forEach(function (c) { var o = el("option", null, c[1]); o.value = c[0]; sel.appendChild(o); });
       sel.value = own(PRIORITY, t.priority) ? t.priority : "normal";
-      sel.addEventListener("change", function () { write(t.id, { priority: sel.value, priorityBy: "owner" }, msg, "Priority saved. The agent follows it at the next pick."); });
-      lab.appendChild(sel); box.appendChild(lab);
+      sel.addEventListener("change", function () { write(t.id, { priority: sel.value, priorityBy: "owner", planningBy: "owner" }, msg, "Priority saved. The agent follows it at the next pick."); });
+      var planning = el("div", "planning");
+      lab.appendChild(sel); planning.appendChild(lab);
+      planning.appendChild(planningField(t, "deadline", "Deadline", null, "", msg));
+      planning.appendChild(planningField(t, "pace", "Pace", ["relaxed", "normal", "fast"], "normal", msg));
+      planning.appendChild(planningField(t, "effort", "Agent effort", ["auto", "low", "medium", "high"], "auto", msg));
+      box.appendChild(planning);
       var next = el("button", "small" + (t.doNext ? " on" : ""), t.doNext ? "Marked: do this next" : "Do this next"); next.type = "button";
       next.setAttribute("aria-pressed", String(!!t.doNext));
       next.addEventListener("click", function () { write(t.id, { doNext: !t.doNext }, msg, t.doNext ? "Mark removed." : "Marked. The agent raises it at the next pick if nothing blocks it."); });
@@ -953,6 +1158,7 @@ button:disabled { opacity: .5; cursor: default; }
     if (t.decision && t.decision.question && !t.decision.answer && status !== "done") title.appendChild(el("span", "pill you", "your decision"));
     if (t.doNext && status !== "done") title.appendChild(el("span", "pill next", "next"));
     if (own(PRIORITY, t.priority) && status !== "done") title.appendChild(el("span", "pill " + t.priority, own(PRIORITY, t.priority)));
+    planningBadges(title, t);
     if (t.source === "owner") title.appendChild(el("span", "pill", t.triaged ? "added by you" : "added by you · not yet read"));
     if (subs.length) {
       var sd = subs.filter(function (x) { return st(x.status) === "done"; }).length;
@@ -1089,7 +1295,9 @@ button:disabled { opacity: .5; cursor: default; }
   addToggle.addEventListener("click", function () { showComposer(addBox.hidden); });
   document.addEventListener("keydown", function (e) {
     if (e.isComposing || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
-    if (e.key === "Escape" && e.target === searchBox) {
+    if (e.key === "Escape" && e.target === agentSearch) {
+      e.preventDefault(); agentSearch.value = ""; filterAgents();
+    } else if (e.key === "Escape" && e.target === searchBox) {
       e.preventDefault(); clearTimeout(searchTimer); q = searchBox.value = ""; paint();
     } else if (e.key === "Escape" && addBox.contains(e.target) && e.target.tagName !== "SELECT") {
       e.preventDefault(); showComposer(false);
@@ -1105,16 +1313,19 @@ button:disabled { opacity: .5; cursor: default; }
     if (!db) { say(addMsg, "The list is not connected in this view. Check that the local board server is running.", true); return; }
     var send = document.getElementById("add-send"), now = iso(), id = "owner-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     if (send.disabled) return;
-    var submission = [title, note, pr, document.getElementById("add-kind"), document.getElementById("add-owner")];
+    var deadline = document.getElementById("add-deadline"), pace = document.getElementById("add-pace"), effort = document.getElementById("add-effort");
+    var submission = [title, note, pr, deadline, pace, effort, document.getElementById("add-kind"), document.getElementById("add-owner")];
     var saved = submission.map(function (field) { return field.value; });
     send.disabled = true; say(addMsg, "Adding task…");
     var no = (tasks || []).reduce(function (m, t) { return Math.max(m, num(t.no)); }, 0) + 1;
     var last = sectionTasks("Inbox").reduce(function (m, t) { return Math.max(m, num(t.order)); }, 0);
     var kind = document.getElementById("add-kind"), owner = document.getElementById("add-owner");
     db.doc("tasks/" + id).set({ no: no, section: "Inbox", sectionOrder: 0, order: last + 1, title: text, note: note.value.trim(),
+      deadline: deadline.value || "", pace: pace.value || "normal", effort: effort.value || "auto", planningBy: "owner",
       priority: pr.value, kind: kind.value, owner: owner.value, status: "todo", source: "owner", triaged: false, createdAt: now, ownerAt: now }).then(function () {
       send.disabled = false;
       if (submission.every(function (field, i) { return field.value === saved[i]; })) {
+        deadline.value = ""; pace.value = "normal"; effort.value = "auto";
         title.value = ""; note.value = ""; pr.value = "normal"; kind.value = "task"; owner.value = "claude";
         if (!addBox.hidden && (addBox.contains(document.activeElement) || document.activeElement === document.body)) showComposer(false);
       }

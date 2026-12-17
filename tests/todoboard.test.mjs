@@ -27,6 +27,30 @@ function sandbox(port = 0) {
   return { dir, file, registry, env, cli, fail };
 }
 
+test('CLI search combines literal words and agent history without changing the board', () => {
+  const { file, cli, fail } = sandbox();
+  write(file, 'set', 'tasks/radio', { no: 7, title: 'Wi-Fi 7', section: 'Now', status: 'todo',
+    comments: [{ text: 'Rød [antenna]' }], log: [{ by: 'Fjord1', text: 'Calibration' }],
+    claim: { session: 'secret-token' }, subtasks: [{ title: 'Verify' }] });
+  const before = fs.readFileSync(file);
+  assert.match(cli('alpha', 'search', 'FJORD1', 'rød 007 [antenna] verify', '--section', 'Now'), /^007 todo/);
+  for (const q of ['secret-token', '.*', 'radio missing']) {
+    assert.equal(cli('alpha', 'search', q), 'No matching tasks.');
+  }
+  assert.equal(cli('alpha', 'search', 'radio', '--section', 'Later'), 'No matching tasks.');
+  for (const q of ['  ', 'a'.repeat(257)]) assert.notEqual(fail('alpha', 'search', q).status, 0);
+  assert.deepEqual(fs.readFileSync(file), before);
+});
+
+test('CLI selects only the requested effort and rejects impossible dates', () => {
+  const { cli, fail } = sandbox();
+  cli('alpha','add','small', JSON.stringify({title:'Fix typo'}));
+  cli('alpha','add','large', JSON.stringify({title:'Boot recovery', deadline:'2030-04-30'}));
+  assert.match(cli('alpha','next','--by','worker','--effort','high','--claim'), /^002 in_progress/);
+  assert.equal(cli('alpha','next','--by','worker','--effort','medium'), 'Nothing is ready.');
+  assert.notEqual(fail('alpha','update','small','{"deadline":"2030-04-31"}').status, 0);
+});
+
 test('merge: nested objects merge, arrays and scalars replace', () => {
   const doc = { a: { x: 1, y: 2 }, list: [1, 2], n: 1 };
   merge(doc, { a: { y: 3 }, list: [9], n: 2 });
@@ -189,7 +213,7 @@ test('MCP server: lists its tools, works on its own project and refuses another'
     assert.equal(init.result.serverInfo.name, 'todoboard');
     child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
     const names = (await call('tools/list', {})).result.tools.map((t) => t.name);
-    assert.deepEqual(names, ['todo_inbox', 'todo_next', 'todo_list', 'todo_get', 'todo_claim', 'todo_finish', 'todo_ask', 'todo_add', 'todo_update', 'todo_ack', 'todo_done', 'todo_coordinate', 'todo_projects']);
+    assert.deepEqual(names, ['todo_inbox', 'todo_next', 'todo_list', 'todo_search', 'todo_get', 'todo_claim', 'todo_finish', 'todo_ask', 'todo_add', 'todo_update', 'todo_ack', 'todo_done', 'todo_coordinate', 'todo_projects']);
     assert.ok(!names.some((name) => /delete/.test(name)));
 
     assert.match((await tool('todo_list', {})).content[0].text, /^001 todo/m);
@@ -199,6 +223,14 @@ test('MCP server: lists its tools, works on its own project and refuses another'
     assert.equal(JSON.parse((await tool('todo_get', { row: 'second', format: 'json' })).content[0].text).status, 'done');
     assert.match((await tool('todo_inbox', {})).content[0].text, /^Nothing new from the owner\.\r?\nBoard: /);
 
+    assert.equal((await tool('todo_next', { effort: 'high', claim: true })).content[0].text.startsWith('Nothing is ready'), true);
+    assert.match((await tool('todo_next', { effort: 'medium' })).content[0].text, /Agent effort: medium/);
+    const search = args => tool('todo_search', args);
+    assert.equal((await search({ query: 'second' })).content[0].text, 'No matching tasks.');
+    assert.match((await search({ query: 'SECOND green', all: true })).content[0].text, /^002 done/);
+    for (const args of [{}, { query: ' ' }, { query: 'second', all: 'false' }, { query: 'second', project: 'gamma' }]) {
+      assert.equal((await search(args)).isError, true);
+    }
     const foreign = await tool('todo_update', { project: 'gamma', row: 'meta/summary', data: { now: 'hijacked' } });
     assert.equal(foreign.isError, true);
     assert.match(foreign.content[0].text, /may not touch "gamma"/);
