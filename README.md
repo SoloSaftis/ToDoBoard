@@ -6,7 +6,7 @@ A local task board for you and your AI agents. See who’s working on each task,
 | --- | --- |
 | [![Light board showing tasks grouped under Iris and Rowan](docs/light.png)](docs/light.png) | [![Dark board showing active agents and their tasks](docs/dark.png)](docs/dark.png) |
 
-*ToDoBoard 1.2.1 with sample tasks. Select a screenshot to view it full size.*
+*ToDoBoard 1.2.2 with sample tasks. Select a screenshot to view it full size.*
 
 **Everything** shows open work. Active agents appear first, with each task’s original section beside its title. Unclaimed tasks stay in their sections. When a claim ends, the task returns to its section automatically. Open any task to leave a note for the agent.
 

@@ -20,7 +20,7 @@ import {
 } from '../server/lists.mjs';
 import { config, findList } from '../server/store.mjs';
 
-const VERSION = '1.2.1';
+const VERSION = '1.2.2';
 const CWD = process.env.TODO_CWD || process.cwd();
 let me = process.env.TODO_SESSION || null;
 // This process's own id on its claims: they belong to this session whatever it calls itself,
