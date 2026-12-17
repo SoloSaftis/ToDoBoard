@@ -6,7 +6,7 @@ A local task board for you and your AI agents. See who’s working on each task,
 | --- | --- |
 | [![Light board showing tasks grouped under Iris and Rowan](docs/light.png)](docs/light.png) | [![Dark board showing active agents and their tasks](docs/dark.png)](docs/dark.png) |
 
-*ToDoBoard 1.2.2 with sample tasks. Select a screenshot to view it full size.*
+*ToDoBoard 1.2.3 with sample tasks. Select a screenshot to view it full size.*
 
 **Everything** shows open work. Active agents appear first, with each task’s original section beside its title. Unclaimed tasks stay in their sections. When a claim ends, the task returns to its section automatically. Open any task to leave a note for the agent.
 
@@ -36,9 +36,10 @@ tasks, claim deadlines and latest activity. Select a task to clear the current f
 and open the row. The panel follows the board’s live updates and rechecks deadlines
 every 30 seconds, even when no one edits a task.
 
-A name is **Active** while it holds an unexpired claim on an open task. **Expired** means
-a claim has timed out and no other claim for that name is active. **Idle** means only
-past activity is recorded. Names come from claims, work logs, task creation, questions
+A green **Active** dot means the agent holds a current claim on an open task.
+Orange **Idle** means the agent has no current assignment. Red **Stopped** means
+the last recorded event was a claim timeout or an owner stop, with no active claim.
+Names come from claims, work logs, task creation, questions
 and completions on this project. Sessions using the same name share one card. The board
 cannot see processes outside its records or confirm that an agent is still running.
 

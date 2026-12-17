@@ -42,6 +42,7 @@
   color-scheme: light; accent-color: var(--accent);
   --bg: #f6f5f1; --surface: #ffffff; --raised: #faf9f6; --line: #dedbd3; --fg: #24231f; --muted: #665f56;
   --bar-active: #f59a08; --done: #075b41; --progress: #994900; --todo: #888277; --accent: var(--fg); --create: #064fe5; --on-accent: #ffffff;
+  --agent-active: #08774b; --agent-idle: #c75a00; --agent-stopped: #c62f3e;
   --track: #e7e4dd; --alert: #ad2539;
   --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
   --body: Inter, "Segoe UI", system-ui, sans-serif;
@@ -49,10 +50,12 @@
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #161616; --surface: #232323; --raised: #303030; --line: #484848; --fg: #fafafa; --muted: #c2c2c2;
   --bar-active: #ffb329; --done: #075b41; --progress: #ffb329; --todo: #a3a3a3; --accent: var(--fg); --create: #649fff; --on-accent: #101010;
+  --agent-active: #39c982; --agent-idle: #ff9b35; --agent-stopped: #ff656b;
   --track: #393939; --alert: #ff939e; color-scheme: dark } }
 :root[data-theme="dark"] {
   --bg: #161616; --surface: #232323; --raised: #303030; --line: #484848; --fg: #fafafa; --muted: #c2c2c2;
   --bar-active: #ffb329; --done: #075b41; --progress: #ffb329; --todo: #a3a3a3; --accent: var(--fg); --create: #649fff; --on-accent: #101010;
+  --agent-active: #39c982; --agent-idle: #ff9b35; --agent-stopped: #ff656b;
   --track: #393939; --alert: #ff939e; color-scheme: dark }
 a { color: var(--accent); }
 ::selection { background: var(--accent); color: var(--on-accent); }
@@ -83,7 +86,7 @@ h1 .mark::after { content: ""; width: 14px; height: 7px; border: solid var(--on-
 .status dt { color: var(--fg); font-size: 13px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; padding-top: 2px; }
 .status dd { margin: 0; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .status .rel { color: var(--muted); }
-.live { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin-right: 7px; vertical-align: 1px; }
+.live { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--agent-active); margin-right: 7px; vertical-align: 1px; }
 .live.off { background: var(--todo); }
 @media (prefers-reduced-motion: no-preference) { .live:not(.off) { animation: pulse 1.8s ease-in-out infinite; } }
 @keyframes pulse { 50% { opacity: .35; } }
@@ -148,7 +151,7 @@ body.is-dragging { user-select: none; -webkit-user-select: none; cursor: grabbin
 .tools select { width: auto; padding: 4px 8px; font-size: 13px; }
 .task > summary::-webkit-details-marker { display: none; }
 .task > summary:focus-visible { outline-offset: -2px; }
-.task.attn > summary { box-shadow: inset 3px 0 0 var(--accent); }
+.task.attn > summary { background: var(--raised); }
 .box { width: 24px; height: 24px; border-radius: 6px; border: 2px solid var(--todo); margin-top: 1px; display: grid; place-items: center; flex: none; }
 .box.done { background: var(--done); border-color: var(--done); }
 .box.done::after { content: ""; width: 10px; height: 5px; border-left: 2.5px solid white; border-bottom: 2.5px solid white; transform: rotate(-45deg) translateY(-1px); }
@@ -209,7 +212,12 @@ body.is-dragging { user-select: none; -webkit-user-select: none; cursor: grabbin
 .pill.blocked { border-style: dashed; border-color: var(--accent); color: var(--accent); }
 .pill.expired { border-style: dashed; border-color: var(--accent); color: var(--accent); }
 .agents > summary { flex-wrap: wrap; }
-#agent-count { margin-left: auto; font-size: 13px; color: var(--muted); font-weight: 500; }
+.agent-state { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.agent-state::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--agent-active); }
+.agent-state.idle::before { background: var(--agent-idle); }
+.agent-state.stopped::before { background: var(--agent-stopped); }
+.agent h3 .agent-state { font: 600 13px/1.4 var(--body); color: var(--fg); }
+#agent-count { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-left: auto; font-size: 13px; color: var(--muted); font-weight: 500; }
 .agents .hint { padding: 0 16px 12px; }
 #agent-list { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,320px),1fr)); gap: 10px; padding: 0 16px 16px; }
 .agent { background: var(--raised); border: 1px solid var(--line); border-radius: 9px; padding: 12px; overflow-wrap: anywhere; }
@@ -253,7 +261,7 @@ button.recommended { border-color: var(--accent); }
   </header>
   <details class="add agents" id="agents">
     <summary>Agents <span id="agent-count" role="status">Loading…</span></summary>
-    <p class="hint">Based on this project’s claims and activity. Idle means no current claim. Select a task to open it on the board.</p>
+    <p class="hint">Active agents have a current claim. Idle agents have no current assignment. Stopped means a claim expired or you stopped the agent on a task. Select a task to open it.</p>
     <div id="agent-list"></div>
   </details>
   <section class="asks" id="asks" hidden aria-label="Questions for you"></section>
@@ -302,7 +310,7 @@ button.recommended { border-color: var(--accent); }
   <main id="list">
     <div class="empty" id="state">Loading the task list…</div>
   </main>
-  <p class="foot">Drag the dots or use the arrow keys to move tasks between sections. Agents are grouped by active claims. · ToDoBoard v1.2.2</p>
+  <p class="foot">Drag the dots or use the arrow keys to move tasks between sections. Agents are grouped by active claims. · ToDoBoard v1.2.3</p>
   <p class="foot">Approvals for merging to main, publishing, real email and purchases are given in the chat, not here.</p>
 </div>
 
@@ -485,11 +493,11 @@ button.recommended { border-color: var(--accent); }
   function agentRoster(rows, now) {
     var people = new Map();
     rows.forEach(function (row) {
-      function record(name, stamp, text) {
+      function record(name, stamp, text, stopped) {
         if (typeof name !== "string" || !name.trim() || name === "owner") return;
         if (!people.has(name)) people.set(name, { name: name, active: [], expired: [] });
         var agent = people.get(name), at = when(stamp);
-        if (!agent.last || (at && at >= agent.last.at)) agent.last = { row: row, at: at, text: text };
+        if (!agent.last || (at && at >= agent.last.at)) agent.last = { row: row, at: at, text: text, stopped: !!stopped };
         return agent;
       }
       record(row.createdBy, row.createdAt, "Created task");
@@ -502,9 +510,15 @@ button.recommended { border-color: var(--accent); }
       (Array.isArray(row.log) ? row.log : []).forEach(function (entry) {
         if (entry) record(entry.by, entry.at, entry.text === "claimed" ? "Claimed task" : entry.text);
       });
+      if (holder && !closed(row) && until && until.getTime() <= now) {
+        record(claim.by, until, "Claim expired", true);
+      }
+      if (row.stopped && row.ownerAction && row.ownerAction.what === "released") {
+        record(row.stopped.by, row.ownerAction.at, "Stopped by you on this task", true);
+      }
       record(row.doneBy, row.doneAt, "Completed task");
     });
-    function rank(a) { return a.active.length ? 0 : a.expired.length ? 1 : 2; }
+    function rank(a) { return a.active.length ? 0 : a.last.stopped ? 1 : 2; }
     return Array.from(people.values()).sort(function (a, b) {
       return rank(a) - rank(b) || b.last.at - a.last.at || a.name.localeCompare(b.name);
     });
@@ -521,17 +535,24 @@ button.recommended { border-color: var(--accent); }
 
   function paintAgents(agents) {
     var count = document.getElementById("agent-count"), grid = document.getElementById("agent-list");
-    var active = agents.filter(function (a) { return a.active.length; }).length;
-    var expired = agents.filter(function (a) { return !a.active.length && a.expired.length; }).length;
-    var summary = active + " active · " + (agents.length - active - expired) + " idle · " + expired + " expired";
-    if (count.textContent !== summary) count.textContent = summary;
+    function state(agent) { return agent.active.length ? "active" : agent.last.stopped ? "stopped" : "idle"; }
+    var totals = { active: 0, idle: 0, stopped: 0 };
+    agents.forEach(function (agent) { totals[state(agent)]++; });
+    var summary = JSON.stringify(totals);
+    if (count.dataset.totals !== summary) {
+      count.dataset.totals = summary;
+      count.replaceChildren();
+      Object.keys(totals).forEach(function (key) {
+        count.appendChild(el("span", "agent-state " + key, totals[key] + " " + key));
+      });
+    }
     var focused = grid.contains(document.activeElement) ? document.activeElement.dataset.jump : null;
     var cards = document.createDocumentFragment(), restore;
     if (!agents.length) cards.appendChild(el("span", "foot", "No agent activity recorded yet."));
     agents.forEach(function (agent) {
       var card = el("article", "agent"), heading = el("h3", null, agent.name);
-      heading.appendChild(agent.active.length ? el("span", "pill working", "Active") :
-        agent.expired.length ? el("span", "pill expired", "Expired") : el("span", "pill", "Idle"));
+      var key = state(agent);
+      heading.appendChild(el("span", "agent-state " + key, key[0].toUpperCase() + key.slice(1)));
       card.appendChild(heading);
       function taskLink(row, caption) {
         var button = el("button", null, (label(row) || row.id) + " · " + (row.title || "Untitled"));
@@ -545,8 +566,8 @@ button.recommended { border-color: var(--accent); }
       agent.active.forEach(function (row) { taskLink(row, "Claim until " + fmtDay.format(when(row.claim.until))); });
       agent.expired.forEach(function (row) { taskLink(row, "Claim expired " + sinceText(row.claim.until)); });
       var last = agent.last;
-      if (!agent.active.length && !agent.expired.length) taskLink(last.row, "Last task");
-      if (last.text) card.appendChild(el("p", null, String(last.text)));
+      if (!agent.active.length && !agent.expired.includes(last.row)) taskLink(last.row, "Last task");
+      if (last.text && last.text !== "Claim expired") card.appendChild(el("p", null, String(last.text)));
       card.appendChild(el("small", null, "Last activity · " + (label(last.row) || last.row.id) + (last.at ? " · " + ago(last.at) : "")));
       cards.appendChild(card);
     });
@@ -813,7 +834,7 @@ button.recommended { border-color: var(--accent); }
 
   function taskNode(t) {
     var status = st(t.status), subs = subsOf(t);
-    var node = el("details", "task" + (needsYou(t) && status !== "done" ? " attn" : ""));
+    var node = el("details", "task" + (needsYou(t) && !closed(t) ? " attn" : ""));
     node.open = !!own(open, t.id);
     node.addEventListener("toggle", function () {
       open[t.id] = node.open; try { localStorage.setItem("uv-todo-open", JSON.stringify(open)); } catch (e) {}

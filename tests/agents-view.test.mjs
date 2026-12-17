@@ -55,10 +55,10 @@ test('Agents groups multiple tasks, opens a row, expires claims without writes a
   buttons[1].events.click();
   assert.equal(get('list').all.find(n => n.dataset.id === 'b').open, true);
   tick();
-  assert.equal(get('agent-count').textContent, '0 active · 0 idle · 1 expired');
+  assert.equal(get('agent-count').children.map(n => n.textContent).join(' · '), '0 active · 0 idle · 1 stopped');
   assert.match(get('agent-list').text, /Claim expired/);
   send([{ id: 'b', log: [{ by: 'Worker', at: 140000, text: 'Handed over' }] }]);
-  assert.equal(get('agent-count').textContent, '0 active · 1 idle · 0 expired');
+  assert.equal(get('agent-count').children.map(n => n.textContent).join(' · '), '0 active · 1 idle · 0 stopped');
   assert.match(get('agent-list').text, /Handed over/);
 });
 
@@ -68,7 +68,7 @@ test('Agents uses the latest attributable record and ignores closed claims and o
     decision: { from: 'Asker', askedAt: 85000 }, claim: { by: 'Reviewer', until: 150000 },
     log: [{ by: 'owner', text: 'owner note' }, { by: '__proto__', at: 98000, text: '<img>' }] },
     { id: 'b', log: [{ by: '__proto__', at: 80000, text: 'old' }] }]);
-  assert.equal(get('agent-count').textContent, '0 active · 4 idle · 0 expired');
+  assert.equal(get('agent-count').children.map(n => n.textContent).join(' · '), '0 active · 4 idle · 0 stopped');
   const grid = get('agent-list');
   assert.match(grid.text, /<img>/);
   assert.doesNotMatch(grid.text, /owner note|old/);
@@ -139,4 +139,21 @@ test('the bar counts completed, in-progress and other open steps separately', as
   assert.equal(get('bar-open').style.width, '50%');
   send([{ id: 'skip', status: 'dropped', subtasks: [{ status: 'done' }] }]);
   for (const id of ['bar-d', 'bar-p', 'bar-open']) assert.equal(get(id).style.width, '0');
+});
+
+test('agent status uses live claims first, then the latest recorded event', async () => {
+  const { get, send } = await board();
+  const stop = { id: 's', stopped: { by: 'Iris', session: 'hidden-id' },
+    ownerAction: { what: 'released', at: 92000, seen: true } };
+  const done = { id: 'd', status: 'done', doneBy: 'Iris', doneAt: 95000 };
+  const live = { id: 'l', claim: { by: 'Iris', at: 91000, until: 125000 } };
+  const expired = { id: 'e', claim: { by: 'Iris', at: 75000, until: 90000 } };
+  for (const [rows, key] of [[[stop], 'stopped'], [[expired], 'stopped'], [[stop, live], 'active'],
+    [[done, stop, expired], 'idle'], [[expired, stop, done], 'idle']]) {
+    send(rows);
+    const badge = get('agent-list').all.find(n => n.className === 'agent-state ' + key);
+    assert.equal(badge.textContent.toLowerCase(), key);
+    assert.equal(get('agent-count').children.find(n => n.className === badge.className).text, '1 ' + key);
+    assert.doesNotMatch(get('agent-list').text, /hidden-id/);
+  }
 });
