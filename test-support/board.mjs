@@ -4,7 +4,7 @@ import vm from 'node:vm';
 export async function board(save) {
   const html = readFileSync(new URL('../server/page.html', import.meta.url), 'utf8');
   const ids = new Map(), timers = new Map();
-  let snapshot, clock = 100000;
+  let snapshot, metadata, clock = 100000;
   class Element {
     constructor(tag) { this.tag = tag; }
     dataset = {}; style = {}; children = []; events = {}; textContent = '';
@@ -29,13 +29,13 @@ export async function board(save) {
   const document = { addEventListener(name, fn) { events[name] = fn; }, getElementById: get, createElement: tag => new Element(tag),
     createTextNode: textContent => Object.assign(new Element('text'), { textContent }),
     createDocumentFragment: () => new Element('fragment') };
-  const db = { collection: () => ({ onSnapshot(fn) { snapshot = fn; } }), doc: () => ({ onSnapshot() {}, set: save, update: save }) };
+  const db = { collection: () => ({ onSnapshot(fn) { snapshot = fn; } }), doc: () => ({ onSnapshot(fn) { metadata = fn; }, set: save, update: save }) };
   vm.runInNewContext(html.split('<script>')[1].split('</script>')[0], {
     document, location: { pathname: '/demo' }, window: { claude: { use: async () => db } },
     Date: class extends Date { static now() { return clock; } },
     CSS: { escape: String }, clearTimeout() {}, setTimeout() {}, setInterval(fn, ms) { timers.set(ms, fn); },
   });
   await Promise.resolve();
-  return { get, events, document, send(rows) { snapshot({ docs: rows.map(row => ({ id: row.id, data: () => row })) }); },
+  return { get, events, document, summary(value) { metadata({ exists: !!value, data: () => value }); }, send(rows) { snapshot({ docs: rows.map(row => ({ id: row.id, data: () => row })) }); },
     tick() { clock += 30000; timers.get(30000)(); } };
 }

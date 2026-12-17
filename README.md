@@ -6,13 +6,19 @@ A local task board for you and your AI agents. See who’s working on each task,
 | --- | --- |
 | [![Light board showing tasks grouped under Iris and Rowan](docs/light.png)](docs/light.png) | [![Dark board showing active agents and their tasks](docs/dark.png)](docs/dark.png) |
 
-*ToDoBoard 1.4.0 with sample tasks. Select a screenshot to view it full size.*
+*ToDoBoard 1.5.0 with sample tasks. Select a screenshot to view it full size.*
 
 **Everything** shows open work. Active agents appear first, with each task’s original section beside its title. Unclaimed tasks stay in their sections. When a claim ends, the task returns to its section automatically. Open any task to leave a note for the agent.
 
 Agents use MCP or the command line to claim tasks, log progress and attach evidence. The browser updates within two seconds. Switch between System, Light and Dark in the header. Your browser remembers the choice.
 
 Expand **Agents** to search by name, status, task title, ID or number. Try `active wifi` to combine terms. Press **Esc** in that field to reset the roster without changing your task filters.
+
+**Plan release** connects a working version to its deadline. Enter a version name and local date and time, then name up to eight steps in order. Link existing tasks by number or ID. The last step follows the release date automatically. Use **Edit plan** to change dates or links.
+
+The chart highlights the first unfinished step, shows work happening in parallel, and counts down to the target. Select a step to see its tasks, including links into History. A missing or dropped task needs review before the step counts as complete. Completing a plan does not publish a release.
+
+Open tasks use the earlier of the step date and their own deadline for scheduling. Removing a plan preserves the original tasks and dates. Choose **All tasks** to see the whole project.
 
 **Task flow** shows the share of tasks at each stage. Select a stage to open its tasks. The top bar counts individual steps. Both exclude dropped work.
 

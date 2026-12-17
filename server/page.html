@@ -222,7 +222,26 @@ body.is-dragging { user-select: none; -webkit-user-select: none; cursor: grabbin
 .pill.expired { border-style: dashed; border-color: var(--accent); color: var(--accent); }
 .flow { background: var(--surface); border-radius: 14px; padding: 14px 16px 16px; }
 .flow h2 { font: 700 18px/1.35 var(--display); margin: 0; }
+#release-editor { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; }
+#release-editor fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+#release-editor input[type="datetime-local"] { font: inherit; color: var(--fg); background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; width: 100%; box-sizing: border-box; min-width: 0; }
+#release-editor .release-step { padding: 10px 0; border-top: 1px solid var(--line); }
+#release-editor .f { min-width: 0; }
+#release-editor input[readonly] { color: var(--muted); }
+#release-editor .release-help { margin: 12px 0; font-size: 13px; color: var(--muted); }
+#release-editor .release-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
+#release-editor #release-save { margin-left: auto; }
 .flow .heading { gap: 4px 12px; margin-bottom: 12px; }
+#flow-title { margin-right: auto; overflow-wrap: anywhere; }
+#release-detail { font-size: 14px; margin: 0 0 14px; color: var(--fg); overflow-wrap: anywhere; }
+#flow-stages[data-mode="release"] { grid-template-columns: repeat(auto-fit, minmax(min(170px,100%),1fr)); }
+#flow-stages[data-mode="release"] button { overflow-wrap: anywhere; align-content: space-between; }
+#flow-stages[data-mode="release"] b { font: 600 13px/1.4 var(--body); }
+.flow-stage small { color: var(--muted); font-size: 12px; font-weight: 500; }
+.flow-stage[aria-current="step"] { border-color: var(--fg); }
+@media (max-width: 620px) {
+  #flow-stages[data-mode="release"] { grid-template-columns: repeat(2, minmax(0,1fr)); }
+}
 #flow-progress { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 14px; }
 #flow-stages { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 20px; }
 .flow-stage { position: relative; display: grid; gap: 6px; padding: 10px 12px; text-align: left; color: var(--fg); font-size: 14px; border: 1px solid var(--line); background: var(--raised); }
@@ -338,10 +357,30 @@ button:disabled { opacity: .5; cursor: default; }
   <section class="flow" aria-labelledby="flow-title">
     <div class="heading">
       <h2 id="flow-title">Task flow</h2>
+      <button type="button" class="small" id="edit-release" aria-expanded="false" aria-controls="release-editor">Plan release</button>
+      <button type="button" class="small" id="switch-flow" hidden>All tasks</button>
       <span id="flow-progress" role="status">Loading…</span>
     </div>
+    <p id="release-detail" hidden></p>
     <div id="flow-stages" role="group" aria-label="Show tasks by status"></div>
     <div id="flow-tasks" role="region" hidden></div>
+    <form id="release-editor" hidden aria-label="Release plan">
+      <fieldset id="release-fields">
+        <div class="row-f">
+          <label class="f">Release name<input id="release-name" type="text" required maxlength="80"></label>
+          <label class="f">Deadline (local time)<input id="release-deadline" type="datetime-local" required></label>
+        </div>
+        <p class="release-help">Plan up to eight steps in date order. Paste task numbers or IDs separated by spaces or commas. The last step follows the release deadline.</p>
+        <div id="release-steps"></div>
+        <div class="release-buttons">
+          <button type="button" class="small" id="release-add">+ Add step</button>
+          <button type="button" class="small danger" id="release-remove" hidden>Remove plan</button>
+          <button type="submit" class="primary" id="release-save">Save plan</button>
+          <button type="button" id="release-cancel">Cancel</button>
+        </div>
+      </fieldset>
+    </form>
+    <p class="msg" id="release-message" role="status"></p>
   </section>
   <details class="add agents" id="agents">
     <summary>Agents <span id="agent-count" role="status">Loading…</span></summary>
@@ -428,7 +467,7 @@ button:disabled { opacity: .5; cursor: default; }
   <main id="list">
     <div class="empty" id="state">Loading the task list…</div>
   </main>
-  <p class="foot">Drag the dots to move a task, or focus them and use ↑ and ↓. Press / to search. · ToDoBoard v1.4.0</p>
+  <p class="foot">Drag the dots to move a task, or focus them and use ↑ and ↓. Press / to search. · ToDoBoard v1.5.0</p>
   <p class="foot">Approve merges, publishing, email and purchases in chat.</p>
 </div>
 
@@ -567,7 +606,7 @@ button:disabled { opacity: .5; cursor: default; }
                  ["active", "In progress"], ["blocked", "Blocked"], ["new", "Updated"], ["history", "History"]];
 
   var list = document.getElementById("list");
-  var db = null, tasks = null, meta = null, filter = "all", open = {}, drafts = Object.create(null);
+  var db = null, tasks = null, meta = null, summaryReady = false, filter = "all", open = {}, drafts = Object.create(null);
   try { open = JSON.parse(localStorage.getItem("uv-todo-open") || "{}"); } catch (e) {}
   try { filter = localStorage.getItem("uv-todo-filter") || "all"; } catch (e) {}
 
@@ -640,8 +679,17 @@ button:disabled { opacity: .5; cursor: default; }
     return label;
   }
 
+  function releaseStep(t) {
+    var steps = meta && meta.release && meta.release.steps;
+    return Array.isArray(steps) && steps.find(function (s) {
+      return s && Array.isArray(s.tasks) && s.tasks.includes(t.id);
+    });
+  }
+
   function planningBadges(title, t) {
     if (closed(t)) return;
+    var step = releaseStep(t);
+    if (step && (!t.deadline || step.date < t.deadline)) t = Object.assign({}, t, { deadline: step.date });
     if (/^\d{4}-\d{2}-\d{2}$/.test(t.deadline)) {
       var date = new Date(t.deadline + "T00:00:00Z");
       if (Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === t.deadline) {
@@ -769,52 +817,242 @@ button:disabled { opacity: .5; cursor: default; }
     if (restore) restore.focus({ preventScroll: true });
   }
 
-  var flowStage = null;
+  // Keep the editor independent of snapshot-driven chart refreshes.
+  (function () {
+    const get = id => document.getElementById(id);
+    const toggle = get("edit-release"), form = get("release-editor"), fields = get("release-fields");
+    const name = get("release-name"), deadline = get("release-deadline"), list = get("release-steps");
+    const add = get("release-add"), remove = get("release-remove"), msg = get("release-message");
+    let rows = [], original, opened = false, saving = false, armed = false;
+
+    function disarm() { armed = false; remove.textContent = "Remove plan"; }
+    function display(show) {
+      form.hidden = !show;
+      toggle.setAttribute("aria-expanded", String(show));
+      toggle.textContent = show ? "Hide editor" : opened ? "Resume plan" : meta && meta.release ? "Edit plan" : "Plan release";
+      (show ? name : toggle).focus();
+    }
+    function syncDates() {
+      rows.forEach((row, i) => {
+        row.date.readOnly = i === rows.length - 1;
+        row.date.max = deadline.value.slice(0, 10);
+        if (row.date.readOnly) row.date.value = row.date.max;
+        row.drop.disabled = rows.length === 1;
+        row.drop.setAttribute("aria-label", "Remove step " + (i + 1));
+        row.caption.textContent = "Step " + (i + 1);
+      });
+      add.disabled = rows.length >= 8;
+    }
+    function step(data) {
+      const box = el("div", "row-f release-step");
+      function input(label, type, value) {
+        const wrap = el("label", "f"), field = el("input");
+        wrap.appendChild(label); field.type = type; field.required = true; field.value = value || "";
+        wrap.appendChild(field); box.appendChild(wrap);
+        return field;
+      }
+      const caption = el("span"), title = input(caption, "text", data.name);
+      title.maxLength = 60;
+      const date = input(el("span", null, "Target date"), "date", data.date);
+      const refs = input(el("span", null, "Tasks"), "text", Array.isArray(data.tasks) ? data.tasks.join(", ") : "");
+      refs.placeholder = "012, 013";
+      const drop = el("button", "small", "Remove"); drop.type = "button";
+      const row = { box, caption, title, date, refs, drop };
+      drop.addEventListener("click", () => {
+        if (rows.length < 2 || saving) return;
+        disarm(); rows = rows.filter(item => item !== row);
+        list.replaceChildren(...rows.map(item => item.box)); syncDates();
+      });
+      box.appendChild(drop); rows.push(row); list.appendChild(box);
+      return row;
+    }
+    toggle.addEventListener("click", () => {
+      if (saving) return;
+      disarm();
+      if (opened) { display(form.hidden); return; }
+      const plan = meta && meta.release;
+      original = JSON.stringify(plan || null);
+      name.value = plan && plan.name || ""; deadline.value = plan && plan.deadline || "";
+      remove.hidden = !plan;
+      rows = []; list.replaceChildren();
+      (plan && Array.isArray(plan.steps) && plan.steps.length ? plan.steps : [{}]).forEach(item => step(item || {}));
+      opened = true; syncDates(); say(msg, ""); display(true);
+    });
+    form.addEventListener("input", disarm);
+    deadline.addEventListener("input", syncDates);
+    add.addEventListener("click", () => {
+      if (rows.length >= 8 || saving) return;
+      disarm(); const row = step({}); syncDates(); row.title.focus();
+    });
+    get("release-cancel").addEventListener("click", () => {
+      if (saving) return;
+      opened = false; display(false); say(msg, "");
+    });
+    function invalid(message) { say(msg, message, true); }
+    function day(value) {
+      const d = new Date(value + "T00:00:00Z");
+      return /^\d{4}-\d{2}-\d{2}$/.test(value) && !value.startsWith("0000") &&
+        Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === value;
+    }
+    async function save(release) {
+      if (saving || !opened) return;
+      if (!db || !summaryReady || tasks === null) return invalid("Wait for the board to finish loading before saving.");
+      if (original !== JSON.stringify((meta && meta.release) || null))
+        return invalid("The release plan changed. Cancel and reopen to see the latest version.");
+      saving = fields.disabled = true; disarm();
+      try {
+        const doc = db.doc("meta/summary");
+        if (meta) await doc.update({ release });
+        else await doc.set({ release });
+        opened = false; display(false); say(msg, release ? "Release plan saved." : "Release plan removed.");
+      } catch (err) { invalid("Could not save the release plan. Your draft is still here."); }
+      finally { saving = fields.disabled = false; }
+    }
+    remove.addEventListener("click", () => {
+      if (remove.hidden || saving) return;
+      if (armed) return save(null);
+      armed = true; remove.textContent = "Confirm removal";
+    });
+    form.addEventListener("submit", event => {
+      event.preventDefault(); disarm(); syncDates();
+      const end = deadline.value.slice(0, 10), title = name.value.trim();
+      if (!title || title.length > 80) return invalid("Enter a release name of up to 80 characters.");
+      if (!day(end) || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/.test(deadline.value))
+        return invalid("Choose a valid local deadline.");
+      if (!rows.length || rows.length > 8) return invalid("Use one to eight steps.");
+      const seen = new Set(), steps = [];
+      for (const row of rows) {
+        const label = row.title.value.trim(), date = row.date.value;
+        if (!label || label.length > 60) return invalid("Name each step using up to 60 characters.");
+        if (!day(date) || date > end || (steps.length && date < steps[steps.length - 1].date))
+          return invalid("Put steps in date order, ending on the deadline.");
+        const ids = [];
+        for (const ref of row.refs.value.split(/[\s,]+/).filter(Boolean)) {
+          const task = findRow(ref);
+          if (!task) return invalid("Unknown task " + ref + ".");
+          if (seen.has(task.id)) return invalid("Use task " + ref + " only once in the release.");
+          seen.add(task.id); ids.push(task.id);
+        }
+        if (!ids.length) return invalid("Add at least one task to each step.");
+        steps.push({ name: label, date, tasks: ids });
+      }
+      return save({ name: title, deadline: deadline.value, steps });
+    });
+  })();
+
+  var showStatuses = false, flowMode = "", flowStage = null;
+  var switchFlow = document.getElementById("switch-flow");
+  switchFlow.addEventListener("click", function () {
+    showStatuses = !showStatuses;
+    paintFlow(tasks || []);
+  });
+
+  function timeLeft(deadline) {
+    var minutes = Math.ceil((Date.parse(deadline) - Date.now()) / 60000);
+    if (minutes <= 0) return "Deadline passed";
+    var days = Math.floor(minutes / 1440), hours = Math.floor(minutes / 60) % 24;
+    return (days ? days + "d " + hours + "h" : hours ? hours + "h " + minutes % 60 + "m" : minutes + "m") + " left";
+  }
+
+  function releaseGroups(plan, rows) {
+    var byId = new Map(rows.map(function (r) { return [r.id, r]; }));
+    return plan.steps.map(function (step, index) {
+      var items = step.tasks.map(function (id) { return byId.get(id); });
+      var done = items.filter(function (r) { return r && r.status === "done"; }).length;
+      var missing = items.some(function (r) { return !r || r.status === "dropped"; });
+      var active = items.some(function (r) { return r && !closed(r) && liveClaim(r); });
+      var waiting = items.some(function (r) {
+        return r && !closed(r) && (needsYou(r) || blockers(r).length || (r.source === "owner" && !r.triaged));
+      });
+      var finished = done === items.length;
+      var due = index === plan.steps.length - 1 ? Date.parse(plan.deadline) : Date.parse(step.date + "T23:59:59.999");
+      var state = finished ? "Done" : missing ? "Check links" : active ? "In progress" : waiting ? "Waiting" : "Planned";
+      if (!finished && Date.now() >= due) state += " · Overdue";
+      return { key: "step-" + index, name: step.name, items: items, state: state, finished: finished,
+        date: step.date, done: done, kind: finished ? "done" : active ? "in_progress" : "todo" };
+    });
+  }
+
   function paintFlow(rows) {
     var stages = document.getElementById("flow-stages"), panel = document.getElementById("flow-tasks");
-    var groups = { todo: [], in_progress: [], waiting: [], done: [] }, total = 0;
-    rows.forEach(function (row) {
-      var status = st(row.status);
-      if (status === "dropped") return;
-      groups[status].push(row);
-      total++;
-    });
-    var done = groups.done.length;
+    var plan = meta && meta.release;
+    if (!plan || typeof plan.name !== "string" || !Number.isFinite(Date.parse(plan.deadline)) ||
+        !Array.isArray(plan.steps) || !plan.steps.length || plan.steps.length > 8 ||
+        !plan.steps.every(function (s) { return s && typeof s.name === "string" && typeof s.date === "string" && Array.isArray(s.tasks) && s.tasks.length; })) {
+      plan = null; showStatuses = false;
+    }
+    var release = plan && !showStatuses;
+    var edit = document.getElementById("edit-release");
+    if (edit.textContent === "Plan release" || edit.textContent === "Edit plan") edit.textContent = plan ? "Edit plan" : "Plan release";
+    switchFlow.hidden = !plan;
+    switchFlow.textContent = release ? "All tasks" : "Release plan";
+    var mode = release ? JSON.stringify(plan) : "statuses";
+    if (mode !== flowMode) { stages.replaceChildren(); flowMode = mode; flowStage = null; }
+    var groups, total, done, summary, current;
+    var detail = document.getElementById("release-detail");
+    detail.hidden = !release;
+    stages.setAttribute("aria-label", release ? "Release steps" : "Show tasks by status");
+    stages.dataset.mode = release ? "release" : "statuses";
+    document.getElementById("flow-title").textContent = release ? plan.name : "Task flow";
+    if (release) {
+      groups = releaseGroups(plan, rows);
+      total = groups.length;
+      done = groups.filter(function (g) { return g.finished; }).length;
+      current = groups.find(function (g) { return !g.finished; });
+      summary = done + " of " + total + " steps done";
+      var due = new Date(plan.deadline).toLocaleString("en-GB", {
+        day:"numeric", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit", timeZoneName:"short"
+      });
+      detail.textContent = (current ? "Current · " + current.name + " · " + current.state + "    ·    " : "All steps complete · ") +
+        "Target " + due + (current ? " · " + timeLeft(plan.deadline) : "");
+    } else {
+      groups = [["todo","To do"],["in_progress","In progress"],["waiting","Waiting"],["done","Done"]].map(function (pair) {
+        return { key: pair[0], kind: pair[0], name: pair[1], items: rows.filter(function (r) { return st(r.status) === pair[0]; }) };
+      });
+      total = groups.reduce(function (sum,g) { return sum + g.items.length; }, 0);
+      done = groups[3].items.length;
+      summary = total ? done + " of " + total + " tasks done · " + Math.floor(100 * done / total) + "%" : "No tasks yet";
+    }
     var progress = document.getElementById("flow-progress");
-    var summary = total ? done + " of " + total + " tasks done · " + Math.floor(100 * done / total) + "%" : "No tasks yet";
     if (progress.textContent !== summary) progress.textContent = summary;
-
-    // Keep the disclosure buttons in place so a live update never steals focus.
     var focused = panel.contains(document.activeElement) ? document.activeElement.dataset.task : null;
     var restore, selected, links = document.createDocumentFragment();
-    [["todo", "To do"], ["in_progress", "In progress"], ["waiting", "Waiting"], ["done", "Done"]].forEach(function (stage, index) {
-      var key = stage[0], name = stage[1], items = groups[key], expanded = flowStage === key;
+    groups.forEach(function (stage, index) {
+      var key = stage.key, name = stage.name, items = stage.items, expanded = flowStage === key;
       var button = stages.children[index];
       if (!button) {
-        button = el("button", "flow-stage " + key);
+        button = el("button");
         button.type = "button";
         button.setAttribute("aria-controls", "flow-tasks");
-        button.appendChild(el("span", null, name));
+        button.appendChild(el("span"));
         button.appendChild(el("b"));
         var track = el("span", "flow-track");
         track.setAttribute("aria-hidden", "true");
         track.appendChild(el("i"));
         button.appendChild(track);
+        if (release) button.appendChild(el("small"));
         button.addEventListener("click", function () {
           flowStage = flowStage === key ? null : key;
           paintFlow(tasks);
         });
         stages.appendChild(button);
       }
+      button.className = "flow-stage " + stage.kind;
       button.setAttribute("aria-expanded", String(expanded));
-      button.children[1].textContent = String(items.length);
-      button.children[2].children[0].style.width = (total ? 100 * items.length / total : 0) + "%";
+      button.setAttribute("aria-current", stage === current ? "step" : "false");
+      button.children[0].textContent = release ? (index + 1) + " · " + name : name;
+      button.children[1].textContent = release ? stage.state : String(items.length);
+      var ratio = release ? stage.done / items.length : total ? items.length / total : 0;
+      button.children[2].children[0].style.width = (100 * ratio) + "%";
+      if (release) button.children[3].textContent = stage.done + "/" + items.length + " tasks · " +
+        new Date(stage.date + "T12:00").toLocaleDateString("en-GB", {day:"numeric",month:"short"});
       if (!expanded) return;
       selected = button;
       panel.setAttribute("aria-label", name + " tasks");
       if (!items.length) links.appendChild(el("span", "foot", "No tasks in this stage."));
       items.forEach(function (row) {
-        var link = el("button", null, (label(row) || row.id) + " · " + (row.title || "Untitled"));
+        if (!row) { links.appendChild(el("span", "foot", "Task missing. Edit the plan to replace it.")); return; }
+        var link = el("button", null, (label(row) || row.id) + " · " + (row.title || "Untitled") + (release ? " · " + LABEL[st(row.status)] : ""));
         link.type = "button";
         link.dataset.task = row.id;
         link.addEventListener("click", function () { openAgentTask(row.id); });
@@ -1075,6 +1313,8 @@ button:disabled { opacity: .5; cursor: default; }
       planning.appendChild(planningField(t, "pace", "Pace", ["relaxed", "normal", "fast"], "normal", msg));
       planning.appendChild(planningField(t, "effort", "Agent effort", ["auto", "low", "medium", "high"], "auto", msg));
       box.appendChild(planning);
+      var step = releaseStep(t);
+      if (step) box.appendChild(el("p", "foot", step.name + " · Step due " + step.date + ". The earlier of the two dates sets the queue deadline."));
       var next = el("button", "small" + (t.doNext ? " on" : ""), t.doNext ? "Marked: do this next" : "Do this next"); next.type = "button";
       next.setAttribute("aria-pressed", String(!!t.doNext));
       next.addEventListener("click", function () { write(t.id, { doNext: !t.doNext }, msg, t.doNext ? "Mark removed." : "Marked. The agent raises it at the next pick if nothing blocks it."); });
@@ -1347,7 +1587,7 @@ button:disabled { opacity: .5; cursor: default; }
       tasks = snap.docs.map(function (d) { var v = Object.assign({}, d.data() || {}); v.id = d.id; return v; });
       paint();
     }, fail);
-    db.doc("meta/summary").onSnapshot(function (snap) { meta = snap.exists ? snap.data() : null; paint(); }, function () {});
+    db.doc("meta/summary").onSnapshot(function (snap) { summaryReady = true; meta = snap.exists ? snap.data() : null; paint(); }, function () {});
   }, fail);
   // Keep "x min ago" honest without reloading.
   setInterval(function () { if (tasks !== null) { paintHeader(); var signature = assignmentKey(); if (signature !== paintedAssignments && !drag) { paintFilters(); paintList(); } } }, 30000);
