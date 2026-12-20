@@ -52,3 +52,8 @@ fs.writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1], 
   assert.match(fs.readFileSync(patch,'utf8'),/\+updated/);
   assert.equal(fs.readFileSync(file,'utf8'),'private edits\n');
 });
+
+test('automatic login mode requires opt-in and caps the pool at two', () => {
+  assert.match(unit({...config,automatic:true}), /"--codex-auto" "sample" "2"/);
+  assert.doesNotMatch(unit(config), /--codex-auto/);
+});

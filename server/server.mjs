@@ -93,7 +93,14 @@ const server = http.createServer(async (req, res) => {
         if (/^[a-z0-9-]{2,40}$/.test(list.key)) {
           const pulse = path.join(os.homedir(), '.local/state/todoboard', list.key, 'heartbeat');
           const stat = fs.statSync(pulse, {throwIfNoEntry:false});
-          if (stat) res.setHeader('X-ToDo-Codex', Date.now() - stat.mtimeMs < 15000 ? 'online' : 'offline');
+          if (stat) {
+            const live = Date.now() - stat.mtimeMs < 15000;
+            let auto = false;
+            if (live && stat.isFile() && stat.size < 32) {
+              try { auto = fs.readFileSync(pulse, 'utf8').startsWith('auto '); } catch { /* service restarted */ }
+            }
+            res.setHeader('X-ToDo-Codex', !live ? 'offline' : auto ? 'automatic' : 'online');
+          }
         }
         const current = version(list.file);
         if (url.searchParams.get('since') === current) { res.writeHead(204, { 'cache-control': 'no-store' }); return res.end(); }

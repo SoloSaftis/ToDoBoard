@@ -13,7 +13,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'coordinator-'));
 const registry = path.join(dir, 'projects.json');
 process.env.TODO_REGISTRY = registry;
-const keys = ['auto','queue','watch','run','stop','idle','limits','drop','missing'];
+const keys = ['auto','queue','watch','run','stop','idle','limits','drop','missing','automatic'];
 const file = k => path.join(dir, k+'.json');
 fs.writeFileSync(registry, JSON.stringify({ projects: keys.map(key => ({key, file:file(key)})) }));
 const L = await import('../server/lists.mjs');
@@ -185,4 +185,17 @@ test('explicit Start mode leaves ordinary work idle and honors pause, conflicts 
   patch(project,'ordinary',{status:'dropped'});
   patch(project,'ordinary',{status:'todo'});
   assert.equal(dispatch('three'),undefined);
+});
+
+test('managed automatic worker reports its mode and takes ordinary work once',async t=>{
+  const key='automatic';
+  add(key,'ordinary');
+  const proc=spawn(process.execPath,['bin/coordinator.mjs','--codex-auto',key,'2',process.execPath,'-e',
+    'process.stdin.resume();process.send("checking fixture");process.stdin.on("end",()=>console.log(JSON.stringify({status:"done",evidence:"Verified the fixture successfully."})))'],
+    {cwd:root,env:{...process.env,TODO_CODEX_STATE:dir}});
+  t.after(()=>proc.kill());
+  await until(()=>row(key,'ordinary').status==='done');
+  assert.equal(fs.readFileSync(path.join(dir,'heartbeat'),'utf8'),'auto '+proc.pid);
+  assert.equal(row(key,'ordinary').log.filter(l=>l.by==='codex-1'&&l.text==='checking fixture').length,1);
+  proc.kill(); await once(proc,'exit');
 });

@@ -1079,7 +1079,9 @@ button:disabled { opacity: .5; cursor: default; }
     var codex = document.getElementById("codex-status");
     if (codex) {
       codex.hidden = !window.todoCodex;
-      codex.textContent = !live ? "Codex status unavailable" : window.todoCodex === "online"
+      codex.textContent = !live ? "Codex status unavailable" : window.todoCodex === "automatic"
+        ? "Codex connected · Automatic assignment enabled. Changes wait for review."
+        : window.todoCodex === "online"
         ? "Codex connected · Press Start to queue a task. Changes wait for review."
         : "Codex offline · Queued tasks will wait for a worker.";
     }

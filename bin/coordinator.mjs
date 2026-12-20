@@ -9,13 +9,15 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { assignReady, cardOf, finishRow, holds, isClosed, liveClaim, numberOf, releaseRow, rowsOf, updateRow } from '../server/lists.mjs';
 
 const startOnly = process.argv[2] === '--start-only';
-const [key, count, program, ...args] = process.argv.slice(startOnly ? 3 : 2);
+const automatic = process.argv[2] === '--codex-auto';
+const managed = startOnly || automatic;
+const [key, count, program, ...args] = process.argv.slice(managed ? 3 : 2);
 if (!key || !/^[1-8]$/.test(count) || !program) {
-  console.error('Usage: node bin/coordinator.mjs [--start-only] PROJECT WORKERS PROGRAM [ARG ...]');
+  console.error('Usage: node bin/coordinator.mjs [--start-only|--codex-auto] PROJECT WORKERS PROGRAM [ARG ...]');
   process.exit(2);
 }
 // Status is independent of task data. An idle service must never rewrite the list.
-const pulse = startOnly && process.env.TODO_CODEX_STATE
+const pulse = managed && process.env.TODO_CODEX_STATE
   ? path.join(process.env.TODO_CODEX_STATE, 'heartbeat') : null;
 let lastPulse = 0;
 const workers = new Map();
@@ -92,7 +94,7 @@ function launch(by, { row, rows }) {
 try {
   while (!stopping) {
     if (pulse && Date.now() - lastPulse >= 5000) {
-      fs.writeFileSync(pulse, String(process.pid), {mode:0o600});
+      fs.writeFileSync(pulse, (automatic ? 'auto ' : '') + process.pid, {mode:0o600});
       lastPulse = Date.now();
     }
     if (workers.size) {
@@ -103,7 +105,7 @@ try {
       }
     }
     for (let n = 1; n <= Number(count) && !stopping; n++) {
-      const by = { name: (startOnly ? 'codex-' : 'worker-') + n, session: randomUUID() };
+      const by = { name: (managed ? 'codex-' : 'worker-') + n, session: randomUUID() };
       if (workers.has(by.name)) continue;
       const job = assignReady(key, by, { startOnly });
       if (!job) break;

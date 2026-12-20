@@ -56,6 +56,12 @@ codex login status
 node install.mjs --codex myapp
 ```
 
+To keep up to two workers automatically taking eligible tasks, run
+`node install.mjs --codex-auto myapp` instead. This uses Codex account usage
+without a click for each task. Start prioritizes a task. Pause in Agents to
+stop new assignments. Run the same installer with `--codex` to restore
+Start-only mode. Switch modes only while idle.
+
 For a new project you can include the worker during registration
 
 ```sh
@@ -64,7 +70,7 @@ node bin/todo.mjs register myapp --label "MyApp To-Do" --match "myapp" --file "$
 
 When the list lives outside the checkout, pass the Git root after the key to the installer or use `--repo PATH` during registration. Keep the page server running separately. The login worker starts immediately and again at user login, even with no chat or browser open. Open **Agents** to check its connection. Rerun the installer after moving or updating ToDoBoard, when no tasks are running.
 
-- Adding a row leaves it idle. **Start** queues an eligible task once. Pause, task dependencies, overlapping files and the agent limit still apply. Other coordinators in automatic mode may claim ordinary work independently. Avoid running two coordinators for one project.
+- In Start-only mode, adding a row leaves it idle. **Start** queues an eligible task once. Pause, task dependencies, overlapping files and the agent limit still apply. Other coordinators in automatic mode may claim ordinary work independently. Avoid running two coordinators for one project.
 - Each job starts a separate, ephemeral Codex session and consumes your account usage. The task and relevant committed code may be sent to the model. The worker uses the latest local Git commit, excluding uncommitted changes, private notes outside the task, and untracked files. Codex shell access uses a workspace-only permission profile with network disabled.
 - The service records the assignment, local log location and result on the row. Verified checks can finish automatically. Changes land in a separate source snapshot with a binary-capable Git patch. Edited tasks wait for review. Check `~/.local/state/todoboard/myapp/<run>/changes.patch` against the commit in `base.txt`. Nothing is applied, committed, installed or published automatically. Local logs and patches can contain project data and remain until you remove them.
 - **Stop** cancels a current job. A timeout or invalid result leaves the task waiting for review. A stopped job needs a fresh Start. The Codex limit is 25 minutes per run.

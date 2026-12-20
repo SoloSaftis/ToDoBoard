@@ -14,7 +14,7 @@ function quote(value) {
   if (/[\x00-\x1f"$\\]/.test(value)) throw Error('Unsupported character in service path');
   return '"' + value.replaceAll('%','%%') + '"';
 }
-export function unit({ key, repo, state, data, codex, auth, registry = REGISTRY }) {
+export function unit({ key, repo, state, data, codex, auth, automatic = false, registry = REGISTRY }) {
   checkKey(key);
   const login = path.dirname(auth);
   if (path.basename(data) !== '.todo' || [root,repo,login,state].some(p => p === data || p.startsWith(data+'/')))
@@ -34,7 +34,7 @@ Environment=${quote('TODO_REGISTRY='+registry)}
 Environment=${quote('TODO_CODEX_STATE='+state)}
 Environment=${quote('CODEX_HOME='+login)}
 Environment=${quote('PATH='+path.dirname(process.execPath)+':/usr/local/bin:/usr/bin:/bin')}
-ExecStart=${[process.execPath,'bin/coordinator.mjs','--start-only',key,'8',process.execPath,'bin/codex-worker.mjs',key,repo,state,codex].map(quote).join(' ')}
+ExecStart=${[process.execPath,'bin/coordinator.mjs',automatic ? '--codex-auto' : '--start-only',key,automatic ? '2' : '8',process.execPath,'bin/codex-worker.mjs',key,repo,state,codex].map(quote).join(' ')}
 Restart=on-failure
 RestartSec=15
 TimeoutStopSec=12
@@ -54,7 +54,7 @@ WantedBy=default.target
 }
 export function install(action, key, source, ...extra) {
   if (process.platform !== 'linux') throw Error('The login service requires Linux with systemd.');
-  if (extra.length || !key) throw Error('Usage: node install.mjs --codex PROJECT [GIT_ROOT] | --remove-codex PROJECT');
+  if (extra.length || !key) throw Error('Usage: node install.mjs --codex|--codex-auto PROJECT [GIT_ROOT] | --remove-codex PROJECT');
   checkKey(key);
   process.umask(0o077);
   const home = os.homedir();
@@ -83,7 +83,8 @@ export function install(action, key, source, ...extra) {
   if (path.dirname(auth) === home || !path.dirname(auth).startsWith(home+'/')) throw Error('Use a dedicated Codex home under your home directory.');
   if (!fs.existsSync(auth)) throw Error('Run codex login first. File-based credentials are required.');
   execFileSync(codex,['login','status'],{stdio:'inherit'});
-  const text = unit({key,repo,state,data,codex,auth,registry:fs.realpathSync(REGISTRY)});
+  const automatic = action === '--codex-auto';
+  const text = unit({automatic,key,repo,state,data,codex,auth,registry:fs.realpathSync(REGISTRY)});
   fs.mkdirSync(state,{recursive:true,mode:0o700});
   fs.mkdirSync(folder,{recursive:true});
   fs.writeFileSync(file+'.tmp',text,{mode:0o600,flag:'wx'});
@@ -92,5 +93,5 @@ export function install(action, key, source, ...extra) {
   ctl('enable',name);
   ctl('restart',name);
   ctl('is-active',name);
-  console.log('Start-only mode for',key,'using',repo,'— results in',state);
+  console.log(automatic ? 'Automatic mode for' : 'Start-only mode for',key,'using',repo,'— results in',state);
 }
