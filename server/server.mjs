@@ -223,9 +223,16 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, leave);
 // Started by the Smia window: goes when the window does, however that ends.
 if (process.argv.includes('--with-parent')) process.stdin.on('end', leave).on('error', leave).resume();
 
-server.on('error', (error) => {
-  // Another session already runs it: nothing to do.
-  if (error.code === 'EADDRINUSE') { console.log(`already running on ${port}`); process.exit(0); }
+let waits = 0;
+server.on('error', async (error) => {
+  if (error.code === 'EADDRINUSE') {
+    // Another session already runs it: nothing to do. Any other program can hold the port for a
+    // moment with a connection of its own: then try again for a while.
+    if (await fetch(`http://127.0.0.1:${port}/api/boards`, { signal: AbortSignal.timeout(2000) }).then((r) => r.ok || r.status === 400, () => false)) { console.log(`already running on ${port}`); process.exit(0); }
+    if (++waits <= 20) { setTimeout(() => server.listen(port, '127.0.0.1'), 500); return; }
+    console.error(`Another program uses port ${port}. Change "port" in projects.json, or stop that program.`); process.exit(1);
+  }
   console.error(error.message); process.exit(1);
 });
-server.listen(port, '127.0.0.1', () => { console.log(`to-do lists on http://127.0.0.1:${port}/`); setInterval(watch, 10000).unref(); watch(); const tend = () => ai.sync().catch(() => {}); setInterval(tend, 15000).unref(); tend(); });
+server.once('listening', () => { console.log(`to-do lists on http://127.0.0.1:${port}/`); setInterval(watch, 10000).unref(); watch(); const tend = () => ai.sync().catch(() => {}); setInterval(tend, 15000).unref(); tend(); });
+server.listen(port, '127.0.0.1');

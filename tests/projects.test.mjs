@@ -39,3 +39,9 @@ test('a folder that is away for a moment stays the choice; a looping link hides 
 test('folders can be chosen with clicks', () => {
   const at = browse(''); assert.equal(at.folder, place); assert.equal(at.up, dir); assert.ok(at.folders.length > 10); assert.equal(browse('/none/here').folder, os.homedir()); assert.equal(browse(path.parse(dir).root).up, null);
 });
+test('the server waits when another program holds its port for a moment, and leaves when it is there already', async () => {
+  const net = await import('node:net'), { spawn } = await import('node:child_process'), { fileURLToPath } = await import('node:url'), other = net.createServer((c) => c.destroy()); await new Promise((r) => { other.listen(21953, '127.0.0.1', r); });
+  const run = () => { const c = spawn(process.execPath, [fileURLToPath(new URL('../server/server.mjs', import.meta.url))], { env: { ...process.env, TODO_PORT: '21953' }, stdio: ['ignore', 'pipe', 'ignore'] }); c.said = new Promise((r) => { c.stdout.once('data', (d) => r(String(d))); }); c.left = new Promise((r) => { c.once('exit', r); }); return c; };
+  const first = run(); await new Promise((r) => { setTimeout(r, 400); }); assert.equal(first.exitCode, null); await new Promise((r) => { other.close(r); });
+  try { assert.match(await first.said, /to-do lists on/); const second = run(); assert.match(await second.said, /already running/); assert.equal(await second.left, 0); } finally { first.kill(); }
+});

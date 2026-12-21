@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tb-chat-')), list = path.join(dir, 'todo.json');
 fs.writeFileSync(list, JSON.stringify({ docs: { 'meta/summary': { title: 'T', systems: ['Linux', 'Windows'] } } }));
 Object.assign(process.env, { TODO_REGISTRY: path.join(dir, 'projects.json'), TODO_SMIA: path.join(dir, 'smia'), TODO_CHATS: path.join(dir, 'chats'), CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 'x' });
-fs.writeFileSync(process.env.TODO_REGISTRY, JSON.stringify({ port: 47952, projects: [{ key: 'app', label: 'App', match: 'zz', file: list }] }));
+fs.writeFileSync(process.env.TODO_REGISTRY, JSON.stringify({ port: 21952, projects: [{ key: 'app', label: 'App', match: 'zz', file: list }] }));
 const { settings, changeSettings, programEnv } = await import('../server/settings.mjs'), { Chats, commandFor, readEvent } = await import('../server/chat.mjs');
 const { engineLine } = await import('../server/engines.mjs'), { changeMcp, words } = await import('../server/plugins.mjs');
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -61,7 +61,7 @@ test('agents hear which programs are here, unless turned off', () => {
   assert.equal(engineLine(), 'Programs on this computer: Godot 4.4.1 (/x/godot).'); changeSettings({ engineHints: false }); assert.equal(engineLine(), ''); changeSettings({ engineHints: true });
 });
 test('only our own page can chat or change settings', async () => {
-  const child = spawn(process.execPath, [fileURLToPath(new URL('../server/server.mjs', import.meta.url))], { stdio: 'ignore' }), base = 'http://127.0.0.1:47952';
+  const child = spawn(process.execPath, [fileURLToPath(new URL('../server/server.mjs', import.meta.url))], { stdio: 'ignore' }), base = 'http://127.0.0.1:21952';
   try {
     await until(() => fetch(`${base}/api/boards`).then((r) => r.ok, () => false));
     const post = (where, headers, body = '{}') => fetch(`${base}/api/${where}`, { method: 'POST', headers, body }).then((r) => r.status);

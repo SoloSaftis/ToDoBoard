@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tb-smia-')), models = path.join(dir, 'models'), list = path.join(dir, 'todo.json');
 fs.mkdirSync(models); fs.writeFileSync(list, JSON.stringify({ docs: { 'meta/summary': { title: 'T' } } }));
 Object.assign(process.env, { TODO_REGISTRY: path.join(dir, 'projects.json'), TODO_SMIA: path.join(dir, 'smia'), TODO_MODELS: models });
-fs.writeFileSync(process.env.TODO_REGISTRY, JSON.stringify({ port: 47951, projects: [{ key: 'app', label: 'App', match: 'zz', file: list }] }));
+fs.writeFileSync(process.env.TODO_REGISTRY, JSON.stringify({ port: 21951, projects: [{ key: 'app', label: 'App', match: 'zz', file: list }] }));
 const { AiService, modelLink } = await import('../server/aiservice.mjs'), { changePlugins } = await import('../server/plugins.mjs');
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 const until = async (f) => { for (let i = 0; i < 100; i++) { const v = await f(); if (v) return v; await new Promise((r) => { setTimeout(r, 50); }); } throw new Error('took too long'); };
@@ -45,7 +45,7 @@ test('adding a tool is the owner\'s yes; harmful ones are refused', async () => 
   const t = JSON.parse(fs.readFileSync(list)).docs['meta/summary'].tools.demo; assert.deepEqual([t.status, t.decidedBy, t.unattended], ['allowed', 'owner', undefined]);
 });
 test('only our own page changes the AI and the plugins', async () => {
-  const child = spawn(process.execPath, [fileURLToPath(new URL('../server/server.mjs', import.meta.url))], { stdio: 'ignore' }), base = 'http://127.0.0.1:47951';
+  const child = spawn(process.execPath, [fileURLToPath(new URL('../server/server.mjs', import.meta.url))], { stdio: 'ignore' }), base = 'http://127.0.0.1:21951';
   try {
     await until(() => fetch(`${base}/api/boards`).then((r) => r.ok, () => false));
     const post = (where, headers) => fetch(`${base}/api/${where}`, { method: 'POST', headers, body: '{"action":"set","source":"off"}' }).then((r) => r.status);

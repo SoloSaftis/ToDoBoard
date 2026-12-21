@@ -148,7 +148,7 @@ test('tool: projects lists by folder; register adds a project with its own file'
 });
 
 test('server: serves the page and state, accepts its own writes, refuses foreign ones', async () => {
-  const port = 47000 + Math.floor(Math.random() * 900);
+  const port = 20000 + Math.floor(Math.random() * 9000);
   const { env, file } = sandbox(port);
   write(file, 'set', 'tasks/one', { title: 'One', no: 1, section: 'Now', status: 'todo' });
   const child = spawn(process.execPath, [SERVER], { env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -334,7 +334,7 @@ test('done: without a Done section it opens one after the last section', () => {
 });
 
 test('MCP server: todo_ack and todo_done work on its own list', async () => {
-  const { env, cli, file } = sandbox(47997);
+  const { env, cli, file } = sandbox(21997);
   cli('alpha', 'add', 'mine', JSON.stringify({ title: 'Mine', section: 'Inbox', sectionOrder: 0, order: 1, status: 'todo', source: 'owner', triaged: false }));
   const child = spawn(process.execPath, [path.join(ROOT, 'mcp', 'server.mjs')], { env: { ...env, TODO_CWD: 'C:/Dev/Alpha' }, stdio: ['pipe', 'pipe', 'inherit'] });
   try {

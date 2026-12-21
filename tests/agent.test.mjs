@@ -14,7 +14,7 @@ const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'todoboard-agent-'));
 const KEYS = ['ready', 'claim', 'log', 'release', 'finish', 'ask', 'add', 'lock', 'stale', 'mcp', 'close', 'reader', 'expect', 'guard', 'loops', 'same', 'slow', 'rename', 'herd', 'cli-mcp', 'data', 'alias', 'answered', 'impostor', 'forge', 'turn', 'allow', 'ask2', 'robust', 'numbers', 'closed', 'sizes', 'shown', 'review8', 'quota', 'buttons', 'review9', 'review10', 'coord', 'agents', 'rel', 'placed', 'overlap', 'stopped'];
 const fileOf = (key) => path.join(DIR, key, 'todo.json').split(path.sep).join('/');
 const REGISTRY = path.join(DIR, 'projects.json');
-fs.writeFileSync(REGISTRY, JSON.stringify({ port: 47997, rules: 'off', projects: KEYS.map((key) => ({ key, label: key, match: `zz-${key}-zz`, file: fileOf(key) })) }));
+fs.writeFileSync(REGISTRY, JSON.stringify({ port: 21997, rules: 'off', projects: KEYS.map((key) => ({ key, label: key, match: `zz-${key}-zz`, file: fileOf(key) })) }));
 process.env.TODO_REGISTRY = REGISTRY;
 const L = await import(pathToFileURL(path.join(ROOT, 'server', 'lists.mjs')).href);
 const S = await import(pathToFileURL(path.join(ROOT, 'server', 'store.mjs')).href);
