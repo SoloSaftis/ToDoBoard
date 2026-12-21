@@ -37,3 +37,39 @@ test('a button per registered list; pressing one asks the session to open it in 
   expect(sent[1]).toContain('sign-in page')
   await ui.unmount()
 })
+
+test('keeps going after board work while tasks are ready, but not without board work, twice for nothing, or when paused', async ($, on) => {
+  let answer: unknown = { reason: 'Go on: take 002' }
+  const asked: string[][] = []
+  on('process.run', (_, e) => {
+    asked.push([...e.argv])
+    const out = e.argv.includes('keep-going') ? answer : [LISTS[0]]
+    return { value: { exitCode: 0, stdout: JSON.stringify(out), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  on('process.spawn', async function* () {
+    return { value: { code: 0, signal: null } }
+  })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('tool.call', () => ({ result: 'ok' }))
+  on('classic.Stop', () => ({}))
+  await $.session.start({ cwd: 'C:/Dev/Alpha', surface: 'desktop', isInteractive: true })
+  const stop = (more = {}) => $.classic.Stop({ hook_event_name: 'Stop', stop_hook_active: false, ...more })
+
+  const board = (tool: string, input: Record<string, unknown>) => $.tool.call({ tool: `mcp__todoboard__todo_${tool}`, ...input } as never)
+
+  expect((await stop()).block).toEqual(undefined)
+  await board('next', {}) // only looked
+  await board('coordinate', {})
+  expect((await stop()).block).toEqual(undefined)
+  await board('next', { claim: true })
+  expect((await stop({ background_tasks: [{ id: 'x' }] })).block).toEqual(undefined)
+  expect((await stop()).block).toEqual('Go on: take 002')
+  expect((await stop()).block).toEqual(undefined) // once per task taken
+  answer = null
+  await board('claim', { row: '003' })
+  expect((await stop()).block).toEqual(undefined)
+  answer = { reason: 'Go on' }
+  await $.prompt.submit({ text: 'only look at one thing' })
+  expect((await stop()).block).toEqual(undefined)
+})

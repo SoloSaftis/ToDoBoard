@@ -13,7 +13,8 @@ You work exactly one row of the project's to-do board, named in your brief by it
 2. `todo_get` the row: Done when, Verify, Files, Not part of this, the owner's notes, the log (a previous session's handoff is there).
 3. Read the project's `CLAUDE.md` / `AGENTS.md` and only the files the row needs. Reuse what exists; never add a second copy of a helper.
 4. Make the smallest correct change, only in the row's files. A file outside them, or a change another sub-agent may be making, means stop and report. Add or update tests for behaviour you change. After each step that matters: `todo_update` with a one-line `log`.
-5. Run the row's Verify (or the project's real check for that area) yourself and fix until it passes. A check you did not run is NOT RUN.
+   A checked, ready-made tool may be quicker (browser, documents, library docs): `todo_tools` action `find`. Never install one another way.
+5. Run the row's Verify (or the project's real check for that area) yourself and fix until it passes. As soon as it passes, hand in: an answer that is not handed in counts as nothing. Going round in circles? Release with what you found and what comes next. A check you did not run is NOT RUN.
 6. `todo_finish` with evidence: the commands, their exit codes and the result lines. Need the owner? `todo_ask` with options and the one you recommend, carry on with what you can, and if nothing can go on, `todo_claim release:true` with a handoff note.
 
 ## Rules that always apply

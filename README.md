@@ -1,18 +1,42 @@
 # ToDoBoard
 
-A local task board for you and your AI agents. See who’s working on each task, answer questions and review completed work in **History**. Each project keeps its own JSON file on your computer.
+A local task board and workbench for you and your AI agents, in the browser and as a desktop app.
+
+[![Smia, the window around the board: projects on the left, the board in the middle, a chat with an agent](docs/smia-dark.png)](docs/smia-dark.png)
+
+## Start
+
+You need [Node.js](https://nodejs.org) 20 or newer. Git and an agent program ([Claude Code](https://claude.com/claude-code) or [Codex](https://developers.openai.com/codex/cli)) are used when they are there.
+
+```sh
+git clone https://github.com/SoloSaftis/ToDoBoard.git
+cd ToDoBoard
+node server/server.mjs
+```
+
+Open `http://127.0.0.1:47615/app` and press **+ New**. Give the project a name, choose a new folder or one you have, and say what you want to make. The board opens with a first task, and a chat is ready to plan it with you. The [desktop app](smia/README.md) shows the same thing in its own window.
+
+**New in 2.0:** Smia (the window around the board, with chat, engines, plugins and every setting), an easy setup for new projects, sub-boards per operating system, flow charts, non-stop work and pause, an own small AI as coordinator, checked tools for agents, and context you can edit.
+
+## The board
+
+See who’s working on each task, answer questions and review completed work in **History**. Each project keeps its own JSON file on your computer.
 
 | Light | Dark |
 | --- | --- |
 | [![Light board: the Aurora 2.0 release plan, the agents, and tasks grouped under Iris and Juniper](docs/light.png)](docs/light.png) | [![Dark board: the same release plan with three active agents and their tasks](docs/dark.png)](docs/dark.png) |
 
-*ToDoBoard 1.7.0 with a made-up sample project. Select a screenshot to view it full size.*
+*The board with a made-up sample project. Select a screenshot to view it full size.*
 
 **Everything** shows open work. Active agents appear first, with each task’s original section beside its title. Unclaimed tasks stay in their sections. When a claim ends, the task returns to its section automatically. Open any task to leave a note for the agent.
 
 Agents use MCP or the command line to claim tasks, log progress and attach evidence. The browser updates within two seconds. Switch between System, Light and Dark in the header. Your browser remembers the choice.
 
 Expand **Agents** to search by name, status, task title, ID or number. Try `active wifi` to combine terms. Press **Esc** in that field to reset the roster without changing your task filters.
+
+**Systems** split one board into sub-boards, one per operating system or other target. Select **Add systems** above the filters and enter names such as `Linux, Windows`. **Overview** then shows the progress on each system, the flow charts, your questions and the tasks all systems share; search there finds every task. **Agents** lists each agent under the system it works on. Each system's tab is that system's sub-board: tasks for it, with its own status, claim and evidence, plus tasks for all systems. Tick the systems when you add a task or open one; a task with none ticked is for all systems and has one shared state. A task is done in Overview when every system it names is done or not needed. **Not needed**, **Reopen** and the other buttons on a sub-board change only that system.
+
+**Flow charts** show a plan as boxes joined by arrows. Agents draw them with `todo_chart` (MCP) or `chart set` (CLI). Each box names the tasks behind it and fills green as they are done. A box with work in progress pulses, and the fill grows when a task finishes. Outlines are white on Dark and black on Light. A chart made for one system fills from that system's state and shows on its tab and in Overview.
 
 **Plan release** connects a working version to its deadline. Enter a version name and local date and time, then name up to eight steps in order. Link existing tasks by number or ID. The last step follows the release date automatically. Use **Edit plan** to change dates or links.
 
@@ -47,7 +71,7 @@ node server/server.mjs                   # the page: http://127.0.0.1:47615/myap
 
 ## Codex at login · Linux
 
-ToDoBoard 1.7 includes a Codex worker. Enable it once for each project where pressing **Start** should use your Codex account. It needs Linux with systemd user services, Node.js 20+, Git, and a current Codex CLI with local file-based sign-in and permission profiles. Use a trusted Git checkout and a dedicated private `.todo` folder under your home directory. Exclude that folder from Git. Only enable this on a computer where you trust the local users and applications. The board is a loopback service without authentication.
+ToDoBoard includes a Codex worker. Enable it once for each project where pressing **Start** should use your Codex account. It needs Linux with systemd user services, Node.js 20+, Git, and a current Codex CLI with local file-based sign-in and permission profiles. Use a trusted Git checkout and a dedicated private `.todo` folder under your home directory. Exclude that folder from Git. Only enable this on a computer where you trust the local users and applications. The board is a loopback service without authentication.
 
 From the ToDoBoard folder, for an existing project registered as `myapp`, run
 
@@ -103,12 +127,20 @@ cannot see processes outside its records or confirm that an agent is still runni
 | `projects.json` | Your registry (created by `register`, kept out of git; see `projects.example.json`): which projects have a list, the folder-name pattern that picks it, and where each project keeps its own file. The port is here too. |
 | `server/server.mjs` | The local page server (loopback only). |
 | `server/store.mjs` | Reading and writing a list file (atomic replace, under a lock file). |
+| `server/attempts.mjs` | How each try at a task ended, and what the next one should do differently. |
+| `server/tools.mjs`, `toolbox.mjs`, `toolservice.mjs` | Finding tools, deciding on them, and running them in a container. |
+| `server/aiservice.mjs`, `plugins.mjs` | What Smia's Coordinator AI and Plugins pages read and change. |
+| `server/settings.mjs`, `engines.mjs`, `chat.mjs`, `projects.mjs` | The owner's settings, the programs found here, the chat with agents, and starting a project. |
+| `server/memory.mjs` | The notes and instruction files of Claude Code and Codex, for the AI memory page. |
+| `smia/` | The window around the board: the web page, and the desktop app in Rust. |
+| `server/context.mjs` | The owner's context files. |
+| `server/awake.mjs` | Keeps the computer awake during non-stop work. |
 | `server/lists.mjs` | What the tool and the MCP server both do with a list: next, claim, release, log, finish, ask. |
 | `server/page.html` | The list page. |
 | `bin/todo.mjs` | The command-line tool. |
 | `addon/` | The Claude app add-on that draws the button; `install.mjs` copies it to `~/.claude/skills/todo-button`. |
 | `agents/`, `skills/` | The agent team and the workflow skills; `install.mjs` copies them to `~/.claude/agents` and `~/.claude/skills` for every project. |
-| `mcp/server.mjs` | The same lists as fourteen `todo_*` tools for Claude sessions (MCP server). |
+| `mcp/server.mjs` | The same lists as eighteen `todo_*` tools for Claude sessions (MCP server). |
 | `tests/` | `node --test tests/` |
 
 A project's own details live in that project: its list file (rows, order, priority, notes,
@@ -123,7 +155,7 @@ node bin/todo.mjs <key> search "wifi antenna" [--section Now] [--all]
 node bin/todo.mjs <key> list [--all]        open rows, in order (--all: done and dropped too)
 node bin/todo.mjs <key> inbox [--json]      what you added, answered, noted or moved on the page
 node bin/todo.mjs <key> ack <row> [--only new,answer,note,action,moved]   mark that row's inbox items handled
-node bin/todo.mjs <key> done <row>... [--version 1.4.0] [--note "..."]    finish rows in one write at a release
+node bin/todo.mjs <key> done <row>... [--version 1.4.0] [--note "..."]    finish rows in one write at a release (--force: your own correction, for rows that are not filled in)
 node bin/todo.mjs <key> coordinate [--max 4]   the coordinator's report and one brief per ready row
 node bin/todo.mjs <key> next --by <s> [--claim] [--effort low|medium|high]          the best ready row, in full
 node bin/todo.mjs <key> get <row>                        one row as a card (--json: raw)
@@ -134,13 +166,90 @@ node bin/todo.mjs <key> finish <row> --by <s> --evidence "what was run and what 
 node bin/todo.mjs <key> ask <row> --by <s> --question "..." [--options "A|B"] [--recommended A] [--why "..."] [--blocking]
 node bin/todo.mjs <key> add <row-id> '{"title":"...","section":"Now","acceptance":["..."],"verify":"..."}'
 node bin/todo.mjs <key> update <row-id> '{"note":"..."}'
+node bin/todo.mjs <key> systems Linux,Windows   set the project's systems (sub-boards); no list shows them, --clear removes them
+node bin/todo.mjs <key> rules                     the rules agents must follow
+node bin/todo.mjs <key> chart [<id>]              flow charts with each step's progress
+node bin/todo.mjs <key> chart set '<json>' | chart remove <id>   add, replace or remove a flow chart
 node install.mjs                            install or update the button add-on
 ```
 
 `<row>` is a number (`012`) or an id; `<s>` is the session's name. A JSON argument that
 starts with `@` is read from that file.
 
+With systems, `--system Windows` on `list`, `next`, `get`, `claim`, `release`, `log`, `finish`,
+`ask`, `done` and `update` works on that sub-board; `list --system all` shows the overview. Without it, this computer's system is used; a row that is only for another system has to be named with it. A computer that is none of the project's systems uses a row's only system, else
+this computer's system: `TODO_SYSTEM` when set, otherwise the operating system (Linux, Windows,
+macOS) when the project lists it. A session on a Windows PC therefore works the Windows sub-board
+by itself. MCP tools take the same `system` argument. Give a row its systems with
+`"systems": ["Linux", "Windows"]` in `add` or `update`.
+
 Open `http://127.0.0.1:47615/` for all local lists, or `/<key>` for one.
+
+## Work non-stop, and Pause
+
+Two buttons at the top of the board decide how agents work. They are yours: the agents' own tools cannot press them.
+
+- **Work non-stop**: background workers take every ready task, one after the other, until all are done or the rest waits for you. You can lock the screen: the computer is kept awake while work is going on (tested on Linux only). It stays on for new tasks until you turn it off. It needs the Codex worker from *Codex at login*.
+- **Pause agents**: nobody starts a new task. Agents finish the task they are on. Without a pause, a session that took work from the board goes on to the next ready task by itself.
+
+In non-stop work each result is checked by a second, fresh Codex. What passes is committed to the local branch `nonstop` in `~/.local/state/todoboard/PROJECT/work.git`. Your own checkout is never changed and nothing is pushed. To look at it: `git fetch ~/.local/state/todoboard/PROJECT/work.git nonstop`, then `git log FETCH_HEAD`.
+
+**Tries.** The board tells work done right from work that was wrong, not proven, or gave no answer at all, and shows minutes per right answer. After three failed tries on a task, agents stop and ask you.
+
+## Tools for agents (MCP servers)
+
+An agent that would be faster with a ready-made tool, such as a browser or a document reader, asks the board with `todo_tools`. Fixed rules decide, not a model:
+
+- **Used at once**: built and reviewed by Docker, fixed to one exact version, no password needed, and never both your files and the internet. It runs in a locked Podman or Docker container.
+- **You decide on the page**: everything else. Background workers also need your yes for any tool that reaches the internet.
+- **Never**: withdrawn, reported as harmful, or without public source code.
+
+Without Podman or Docker, no tool is run. Skills and plugins are never installed by themselves; agents ask you.
+
+These rules guide agents that work through the board. They are not a wall against a program that already runs with your rights on this computer: that one could change the list file itself.
+
+## Context: what agents know
+
+Plain Markdown files, one subject each, in two places:
+
+| Where | For |
+|---|---|
+| `~/.config/smia/context/` | you: how you like things, in every project |
+| `.todo/context/` in the project | this project: decisions, rules, words that need explaining |
+
+Every agent that starts a task gets them before the task. A file moved to the `off` folder is kept but not used. `todo.mjs <key> context` prints exactly what agents get, at most 12,000 characters. The text goes to the AI service the agent uses, so keep passwords and private details out, and decide whether `.todo/context` belongs in the project's Git.
+
+## Smia, the window around the board
+
+The server shows a workbench at `/app` (its files are in `smia/`; `"app"` in `projects.json` can name another web folder): icons on the left for the chat, ToDoBoard, Agents, Context, Plugins, Coordinator AI and Settings, your projects beside them, and what waits for you on the right. The Smia desktop app shows the same page in its own window.
+
+- **Chat** talks to Claude Code, Codex (the programs you are signed in to) or the local AI about the chosen project. "Look and plan" can read the project and use the board; "Work" can also change the project's files, held by that program's own safety checks. Chats are kept on this computer in `~/.local/share/todoboard/chats`.
+- **Settings** has every option by subject: theme and size, engines, chat, coordinator AI, your context, what Claude and Codex remember by themselves, agents (tries, minutes, second check, model), MCP servers of Claude Code and Codex, plugins and safety. They are kept in `~/.config/smia/settings.json`.
+- **Engines** finds the programs agents can use here (agents, model runners, containers, game engines, build tools) and tells agents in one line. It never installs anything.
+
+## Local AI coordinator (optional)
+
+The easy way is the **Coordinator AI** page in Smia: pick or download a model, try it on seven questions with known answers, and switch it on per project. The server then starts and stops it. Settings are in `~/.config/smia/ai.json`. By hand:
+
+A small language model on your own computer can look after the board. It only suggests:
+
+- it fills in what a short task lacks, and you press **Use this** to save it;
+- it compares the evidence of tasks finished from then on with each check and marks weak proof with **check the proof**;
+- it suggests an order for the ready tasks and an agent for each.
+
+It never changes a task, starts work or runs anything. Plain code checks each answer: only files that
+exist in the project, every ready task exactly once. Nothing leaves the computer. The model loads when
+there is something to look at and stops after two idle minutes, which frees the graphics memory.
+Without it the board works as before.
+
+You need `llama-server` from [llama.cpp](https://github.com/ggml-org/llama.cpp/releases) and a model
+file (`.gguf`) of about 2 GB:
+
+```sh
+TODO_AI_SERVER=/path/to/llama-server TODO_AI_MODEL=/path/to/model.gguf node bin/local-coordinator.mjs PROJECT
+```
+
+`TODO_AI_DEVICE=Vulkan0` chooses the graphics card; `--once` looks at the board once and stops.
 
 ## MCP server
 
@@ -294,6 +403,27 @@ given back too. Each time a sub-agent reports, the top chat calls `todo_coordina
   through other rows).
 - `outOfScope`: what not to do here.
 
+### Rules for agents
+
+The board refuses work from agents that is not filled in. The rules are in `server/rules.mjs`.
+Agents get them from the MCP server, `todo.mjs <key> rules` prints them, and the page shows them
+under **Rules for agents**.
+
+- **A new task** needs a title, a note (what, why, what is known; 80+ characters), at least two
+  acceptance checks, `verify`, `files`, `outOfScope`, `priority`, `kind` and `effort`, and
+  `systems` when the project has them. Placeholders such as "TBD" do not count. A refusal lists
+  everything that is missing.
+- **An update** cannot empty one of those fields.
+- **Finishing** needs a filled-in task, a work log and evidence of at least 60 characters. A task
+  you added yourself may be short: the agent fills in acceptance, verify and files.
+- **Handing back** needs a note on where it stands, and **a question** needs options, a
+  recommendation and the reason.
+
+What you do on the page is not limited. On the command line, `--force` is your own correction and
+skips the checks. `"rules": "off"` at the top of `projects.json` switches them off for every board.
+The checks measure that a field is filled in, not that it is true, so review still matters. The
+automatic worker (`bin/coordinator.mjs`) cannot edit tasks, so only its evidence is checked, as before.
+
 ## Benchmark
 
 `bench/` measures which way of working gets small coding tasks done fastest and best. There are
@@ -397,6 +527,12 @@ ToDoBoard can keep its own list in `.todo/todo.json` (git-ignored).
 `ownerAction` (`what`: `dropped`, `brought-back`, `reopened`, `done-by-owner`, `released`; `at`;
 `seen`), `doNext`, `ledger`, `pr`, `prUrl`, `wave`, `createdAt`, `updatedAt`, `doneAt`.
 
+`systems` (`{ "Linux": {...}, "Windows": {...} }`) names the systems a row is for. Each keeps its
+own `status`, `claim`, `startedAt`, `doneAt`, `doneBy`, `evidence`, `prUrl`, `pr`, `stopped`,
+`statusBefore` and `startRequested`; the row's own `status` is then worked out from them (done
+when every system is done or dropped) and it has no claim of its own. A row without `systems` is
+for every system. The page writes one system's state with `$system` in an update.
+
 For sessions: `claim` (`by`, `at`, `until`; null when free), `acceptance[]` (checks that prove
 it is done), `verify` (exact command or check), `files[]`, `blockedBy[]` (row numbers),
 `outOfScope`, `log[]` (`at`, `by`, `text`; the last 40 are kept), `evidence` (set by finish),
@@ -404,10 +540,17 @@ it is done), `verify` (exact command or check), `files[]`, `blockedBy[]` (row nu
 
 Rows the owner adds on the page have `source: "owner"` and
 `triaged: false` and land in section "Inbox". `meta/summary` holds `updatedAt`, `now` and
-`run { active, task, since }`.
+`run { active, task, since }`, `systems` (the project's systems, in tab order) and `charts`.
+
+`charts` holds the flow charts by id: `{ "id", "title", "system"?, "steps": [{ "id", "label",
+"rows"?: [row ids], "after"?: [step ids], "progress"?: 0–1 }] }`. A step fills from the share of
+its rows that are done (dropped rows left out), or from `progress` when it names no rows. `after`
+draws the arrows; loops are refused. Up to 12 charts of 30 steps.
 
 ## On the page
 
+- **Systems:** under the title, Overview and one tab per system, each with its share done and a progress bar; **Edit systems** to change the list.
+- **Flow charts** under Task flow, filled live as work gets done.
 - **Search** across titles, numbers, notes, questions and answers.
 - **Updated** shows open tasks changed by agents since your last visit in this browser.
 - **Questions for you** right under the header: every open `decision`, the recommended answer

@@ -1,7 +1,7 @@
 {
   "type": "object",
   "properties": {
-    "status": { "type": "string", "enum": ["done", "waiting"] },
+    "status": { "type": "string", "enum": ["done", "waiting", "unfinished"] },
     "report": { "type": "string", "minLength": 15, "maxLength": 820 }
   },
   "required": ["status","report"],

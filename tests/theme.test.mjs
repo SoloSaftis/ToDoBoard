@@ -62,7 +62,7 @@ test('only errors use alert colors and only finished work uses pine green', () =
     .map(line => line.split(' {')[0]);
   assert.deepEqual(selectors('create'), ['#add-box, #add-toggle']);
   assert.equal(css.match(/--accent: var\(--fg\)/g)?.length, 3);
-  assert.deepEqual(selectors('done'), ['.bar .d', '.box.done', '.pill.done', '.flow-stage.done i']);
+  assert.deepEqual(selectors('done'), ['.bar .d', '.systems > button .mini i', '.box.done', '.pill.done', '.step .fill', '.step.done', '.flow-stage.done i']);
   assert.deepEqual(selectors('progress'), ['.box.in_progress', '.box.in_progress::after', '.pill.in_progress']);
   assert.deepEqual(selectors('bar-active'), ['.bar .p', '.flow-stage.in_progress i']);
 });

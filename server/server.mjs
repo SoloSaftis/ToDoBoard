@@ -7,8 +7,22 @@ import os from 'node:os';
 import http from 'node:http';
 import path from 'node:path';
 import { Conflict, HERE, config, findList, load, version, write } from './store.mjs';
+import { RULES } from './rules.mjs';
+import { Awake } from './awake.mjs';
+import { changeContext, contextFor } from './context.mjs';
+import { AiService } from './aiservice.mjs';
+import { Chats } from './chat.mjs';
+import { engines } from './engines.mjs';
+import { changeMemory, memoryFor } from './memory.mjs';
+import { browse, changeProjects, projects } from './projects.mjs';
+import { changeSettings, settings, smiaFolder } from './settings.mjs';
+import { changeMcp, changePlugins, installed, mcpServers, needs } from './plugins.mjs';
+import { statsOf } from './attempts.mjs';
+import { box, dropRefused, toolRequest } from './toolservice.mjs';
+import { isNonStop, isPaused, liveClaim, workWaits, rowList } from './lists.mjs';
+import { systemsOf } from './systems.mjs';
 
-const { port, projects: lists } = config();
+const { projects: lists, ...setup } = config(), port = Number(process.env.TODO_PORT) || setup.port;
 const HOSTS = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
 const ORIGINS = new Set([`http://127.0.0.1:${port}`, `http://localhost:${port}`]);
 const PAGE = path.join(HERE, 'page.html');
@@ -57,7 +71,7 @@ const SHELL_HEAD = '<!doctype html><html><head><meta charset=utf8><meta name=vie
 function send(res, status, body, type = 'text/plain; charset=utf-8') {
   res.writeHead(status, {
     'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
-    'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY',
+    'referrer-policy': 'no-referrer', 'x-frame-options': 'SAMEORIGIN', 'content-security-policy': "frame-ancestors 'self'", // only our own workbench may show the board inside itself
   });
   res.end(body);
 }
@@ -78,21 +92,50 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://127.0.0.1:${port}`);
     const parts = url.pathname.split('/').filter(Boolean);
 
+    // Another website may not even make us look something up.
+    if (parts[0] === 'api' && ['cross-site', 'same-site'].includes(req.headers['sec-fetch-site'])) return send(res, 403, 'Forbidden');
+
     if (req.method === 'GET' && parts.length === 0) {
       const links = config().projects.filter((l) => l.file).map((l) => `<p><a href="/${encodeURIComponent(l.key)}">${html(l.label)}</a></p>`).join('');
-      return send(res, 200, `${SHELL_HEAD}<main style="padding:24px"><h1>To-do lists on this PC</h1>${links}</main></body></html>`, 'text/html; charset=utf-8');
+      return send(res, 200, `${SHELL_HEAD}<main style="padding:24px"><h1>To-do lists on this PC</h1>${links || '<p>No projects yet.</p>'}<p style="margin-top:28px"><a href="/app#new"><b>Start a new project</b></a> · <a href="/app">Open Smia</a></p></main></body></html>`, 'text/html; charset=utf-8');
+    }
+    // Smia, the window around the board. "app" in projects.json can name another web folder.
+    const app = process.env.TODO_APP || config().app || path.join(HERE, '../smia/web');
+    if (req.method === 'GET' && parts[0] === 'app' && parts.length <= 2 && app) {
+      const name = parts.length === 2 && /^[a-z0-9-]+\.(js|css|svg|png)$/.test(parts[1]) ? parts[1] : 'index.html';
+      const type = { js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', png: 'image/png', html: 'text/html' }[name.split('.').pop()];
+      const file = path.join(app, name);
+      if (!fs.existsSync(file)) return send(res, 404, 'Not found');
+      return send(res, 200, fs.readFileSync(file), `${type}${/png/.test(type) ? '' : '; charset=utf-8'}`);
+    }
+    // The coordinator's AI and the plugins, for Smia. Reading is for this computer; changing for our page only.
+    if (parts.length === 2 && parts[0] === 'api' && Object.hasOwn(SMIA, parts[1])) {
+      const [read, alter] = SMIA[parts[1]];
+      if (req.method === 'GET') return send(res, 200, JSON.stringify(await read(url.searchParams)), 'application/json');
+      if (req.method !== 'POST' || req.headers['x-todo'] !== '1' || !ORIGINS.has(String(req.headers.origin))) return send(res, 403, 'Forbidden');
+      const change = JSON.parse(await readBody(req)) ?? {};
+      try { return send(res, 200, JSON.stringify(await alter(change)), 'application/json'); }
+      catch (error) { return send(res, 422, JSON.stringify({ error: String(error.message).slice(0, 400) }), 'application/json'); }
+    }
+    if (req.method === 'GET' && parts.length === 2 && parts[0] === 'api' && parts[1] === 'boards') {
+      return send(res, 200, JSON.stringify(config().projects.filter((l) => l.file && fs.existsSync(l.file)).map((l) => {
+        try {
+          const data = load(l.file), rows = rowList(data), n = (f) => rows.filter(f).length;
+          return { key: l.key, label: l.label, open: n((r) => !['done', 'dropped'].includes(r.status)), done: n((r) => r.status === 'done'), working: n((r) => r.status === 'in_progress'), nonStop: isNonStop(data), paused: isPaused(data) };
+        } catch { return { key: l.key, label: l.label, broken: true }; }
+      })), 'application/json');
     }
     if (req.method === 'GET' && parts.length === 1) {
       const list = findList(parts[0]);
-      const page = fs.readFileSync(PAGE, 'utf8').replaceAll('__LIST_LABEL__', () => html(list.label));
+      const page = fs.readFileSync(PAGE, 'utf8').replaceAll('__LIST_LABEL__', () => html(list.label))
+        .replace('__AGENT_RULES__', () => RULES.map((rule) => `<li>${html(rule)}</li>`).join(''));
       return send(res, 200, `${SHELL_HEAD}${adapter(list.key)}${page}</body></html>`, 'text/html; charset=utf-8');
     }
     if (parts[0] === 'api' && parts.length === 3) {
       const list = findList(parts[1]);
       if (req.method === 'GET' && parts[2] === 'state') {
         if (/^[a-z0-9-]{2,40}$/.test(list.key)) {
-          const pulse = path.join(os.homedir(), '.local/state/todoboard', list.key, 'heartbeat');
-          const stat = fs.statSync(pulse, {throwIfNoEntry:false});
+          const { pulse, stat } = heartbeat(list.key);
           if (stat) {
             const live = Date.now() - stat.mtimeMs < 15000;
             let auto = false;
@@ -110,7 +153,31 @@ const server = http.createServer(async (req, res) => {
         if (req.headers['x-todo'] !== '1' || !ORIGINS.has(String(req.headers.origin))) return send(res, 403, 'Forbidden');
         const { op, path: docPath, data } = JSON.parse(await readBody(req));
         write(list.file, op, docPath, data);
+        if (docPath === 'meta/summary' && data?.tools) dropRefused(list.file);
         return send(res, 200, JSON.stringify({ ok: true, version: version(list.file) }), 'application/json');
+      }
+      if (parts[2] === 'chat') {
+        if (req.method === 'GET') { const id = url.searchParams.get('id'); try { if (id && chats.rev(list.key, id) === url.searchParams.get('rev')) { res.writeHead(204, { 'cache-control': 'no-store' }); return res.end(); } return send(res, 200, JSON.stringify(id ? chats.get(list.key, id) : chats.list(list.key)), 'application/json'); } catch { return send(res, 404, 'Not found'); } }
+        if (req.method !== 'POST' || req.headers['x-todo'] !== '1' || !ORIGINS.has(String(req.headers.origin))) return send(res, 403, 'Forbidden');
+        const change = JSON.parse(await readBody(req)) ?? {};
+        try { return send(res, 200, JSON.stringify(await chats.change(list.key, change)), 'application/json'); }
+        catch (error) { return send(res, 422, JSON.stringify({ error: String(error.message).slice(0, 400) }), 'application/json'); }
+      }
+      if (['context', 'memory'].includes(parts[2])) {
+        const [show, alter] = parts[2] === 'memory' ? [memoryFor, changeMemory] : [contextFor, changeContext];
+        if (req.method === 'GET') return send(res, 200, JSON.stringify(show(list.key)), 'application/json');
+        if (req.method !== 'POST' || req.headers['x-todo'] !== '1' || !ORIGINS.has(String(req.headers.origin))) return send(res, 403, 'Forbidden');
+        const change = JSON.parse(await readBody(req));
+        try { return send(res, 200, JSON.stringify(alter(list.key, change ?? {})), 'application/json'); }
+        catch (error) { return send(res, error.conflict ? 409 : 422, JSON.stringify({ error: error.code ? 'The file could not be saved' : error.message }), 'application/json'); }
+      }
+      if (req.method === 'GET' && parts[2] === 'stats') return send(res, 200, JSON.stringify(statsOf(rowList(load(list.file)))), 'application/json');
+      if (req.method === 'POST' && parts[2] === 'tools') {
+        // Agents on this computer, never a web page: a page always sends its origin.
+        if (req.headers['x-todo'] !== '1' || req.headers.origin !== undefined) return send(res, 403, 'Forbidden');
+        const request = JSON.parse(await readBody(req));
+        try { return send(res, 200, JSON.stringify(await toolRequest(list.key, request ?? {})), 'application/json'); }
+        catch (error) { return send(res, 422, JSON.stringify({ error: String(error.message).slice(0, 600) }), 'application/json'); }
       }
     }
     return send(res, 404, 'Not found');
@@ -120,9 +187,45 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+function heartbeat(key) {
+  const pulse = path.join(os.homedir(), '.local/state/todoboard', key, 'heartbeat');
+  return { pulse, stat: fs.statSync(pulse, {throwIfNoEntry:false}) };
+}
+
+/// Non-stop work is under way on a board: an agent is on a task, or a background worker is there to
+/// take the next one.
+function busyNonStop(list) {
+  const data = load(list.file);
+  if (!isNonStop(data)) return false;
+  const views = [null, ...new Set(Object.values(data.docs).flatMap((d) => systemsOf(d)))].map((s) => rowList(data, s));
+  if (views.some((rows) => rows.some((r) => liveClaim(r)))) return true;
+  const { stat } = heartbeat(list.key);
+  return !isPaused(data) && Boolean(stat) && Date.now() - stat.mtimeMs < 15000 && workWaits(list.key);
+}
+const awake = new Awake(), ai = new AiService(), chats = new Chats(ai);
+const about = () => ({ settings: settings(), version: JSON.parse(fs.readFileSync(path.join(HERE, '../addon/.claude-plugin/plugin.json'), 'utf8')).version, node: process.version, port, folder: smiaFolder(), board: path.dirname(HERE), boards: config().projects.filter((p) => p.file).map((p) => ({ key: p.key, label: p.label, file: p.file })) });
+// What Smia's pages read, and how the owner's clicks there change it.
+const SMIA = { ai: [() => ai.state(), (c) => ai.change(c)], plugins: [async () => ({ needs: needs(), ...await installed() }), changePlugins], mcp: [mcpServers, changeMcp], projects: [(q) => (q.has('folder') ? browse(q.get('folder')) : projects()), changeProjects],
+  engines: [() => engines(), async (c) => { if (c.id) changeSettings({ paths: { [c.id]: c.path } }); return engines(true); }], settings: [about, (c) => { changeSettings(c); return about(); }] };
+let lastBusy = 0;
+function watch() {
+  let lists = []; try { lists = config().projects; } catch { /* projects.json is being changed or is damaged: look again soon */ }
+  for (const list of lists) {
+    if (!list.file || !fs.existsSync(list.file)) continue;
+    try { if (busyNonStop(list)) lastBusy = Date.now(); } catch { /* busy or damaged list: look again soon */ }
+  }
+  awake.set(Date.now() - lastBusy < 120000); // short gaps between two tasks do not count
+}
+
+let leaving = false;
+const leave = () => { if (leaving) return; leaving = true; box.stopAll(); ai.stopAll(); awake.set(false); Promise.race([chats.stopAll(), new Promise((r) => { setTimeout(r, 4000); })]).finally(() => setTimeout(() => process.exit(0), 300)); };
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, leave);
+// Started by the Smia window: goes when the window does, however that ends.
+if (process.argv.includes('--with-parent')) process.stdin.on('end', leave).on('error', leave).resume();
+
 server.on('error', (error) => {
   // Another session already runs it: nothing to do.
   if (error.code === 'EADDRINUSE') { console.log(`already running on ${port}`); process.exit(0); }
   console.error(error.message); process.exit(1);
 });
-server.listen(port, '127.0.0.1', () => console.log(`to-do lists on http://127.0.0.1:${port}/`));
+server.listen(port, '127.0.0.1', () => { console.log(`to-do lists on http://127.0.0.1:${port}/`); setInterval(watch, 10000).unref(); watch(); const tend = () => ai.sync().catch(() => {}); setInterval(tend, 15000).unref(); tend(); });

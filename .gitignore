@@ -5,3 +5,5 @@ node_modules/
 *.lock
 *.lock.break
 projects.json
+smia/desktop/target/
+!smia/desktop/Cargo.lock

@@ -83,7 +83,7 @@ function setup(dir, variant) {
     docs[`tasks/${task.id}`] = row;
   });
   fs.writeFileSync(path.join(dir, 'list.json'), `${JSON.stringify({ docs, lastNo: TASKS.length }, null, 1)}\n`);
-  fs.writeFileSync(path.join(dir, 'projects.json'), `${JSON.stringify({ port: 47699, projects: [{ key: 'bench', label: 'Benchmark', match: 'zz-bench-zz', file: slash(path.join(dir, 'list.json')) }] }, null, 1)}\n`);
+  fs.writeFileSync(path.join(dir, 'projects.json'), `${JSON.stringify({ port: 47699, rules: 'off', projects: [{ key: 'bench', label: 'Benchmark', match: 'zz-bench-zz', file: slash(path.join(dir, 'list.json')) }] }, null, 1)}\n`);
   fs.writeFileSync(path.join(dir, 'variant'), variant);
   console.log(`Run ready: ${TASKS.length} rows, variant ${variant}
 Workspace: ${slash(ws)}

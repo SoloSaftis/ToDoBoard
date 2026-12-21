@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { smiaFolder } from '../server/settings.mjs';
 import { execFileSync } from 'node:child_process';
 import { HERE, REGISTRY, findList } from '../server/store.mjs';
 
@@ -14,7 +15,7 @@ function quote(value) {
   if (/[\x00-\x1f"$\\]/.test(value)) throw Error('Unsupported character in service path');
   return '"' + value.replaceAll('%','%%') + '"';
 }
-export function unit({ key, repo, state, data, codex, auth, automatic = false, registry = REGISTRY }) {
+export function unit({personal, key, repo, state, data, codex, auth, automatic = false, registry = REGISTRY }) {
   checkKey(key);
   const login = path.dirname(auth);
   if (path.basename(data) !== '.todo' || [root,repo,login,state].some(p => p === data || p.startsWith(data+'/')))
@@ -33,7 +34,7 @@ WorkingDirectory=${quote(root).slice(1,-1)}
 Environment=${quote('TODO_REGISTRY='+registry)}
 Environment=${quote('TODO_CODEX_STATE='+state)}
 Environment=${quote('CODEX_HOME='+login)}
-Environment=${quote('PATH='+path.dirname(process.execPath)+':/usr/local/bin:/usr/bin:/bin')}
+${personal ? 'Environment='+quote('TODO_SMIA='+personal)+'\n' : ''}Environment=${quote('PATH='+path.dirname(process.execPath)+':/usr/local/bin:/usr/bin:/bin')}
 ExecStart=${[process.execPath,'bin/coordinator.mjs',automatic ? '--codex-auto' : '--start-only',key,automatic ? '2' : '8',process.execPath,'bin/codex-worker.mjs',key,repo,state,codex].map(quote).join(' ')}
 Restart=on-failure
 RestartSec=15
@@ -44,7 +45,7 @@ PrivateTmp=true
 PrivateDevices=true
 ProtectSystem=strict
 ProtectHome=tmpfs
-BindReadOnlyPaths=${ro.map(quote).join(' ')}
+BindReadOnlyPaths=${ro.map(quote).join(' ')}${personal ? ' '+quote('-'+personal) : ''}
 BindPaths=${[data,state,login].map(quote).join(' ')}
 InaccessiblePaths=-/mnt -/media -/run/media
 
@@ -84,8 +85,9 @@ export function install(action, key, source, ...extra) {
   if (!fs.existsSync(auth)) throw Error('Run codex login first. File-based credentials are required.');
   execFileSync(codex,['login','status'],{stdio:'inherit'});
   const automatic = action === '--codex-auto';
-  const text = unit({automatic,key,repo,state,data,codex,auth,registry:fs.realpathSync(REGISTRY)});
+  const text = unit({personal:smiaFolder(),automatic,key,repo,state,data,codex,auth,registry:fs.realpathSync(REGISTRY)});
   fs.mkdirSync(state,{recursive:true,mode:0o700});
+  fs.mkdirSync(smiaFolder(),{recursive:true}); // the owner's settings and context, read by every worker
   fs.mkdirSync(folder,{recursive:true});
   fs.writeFileSync(file+'.tmp',text,{mode:0o600,flag:'wx'});
   fs.renameSync(file+'.tmp',file);

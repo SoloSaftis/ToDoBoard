@@ -17,7 +17,47 @@ const request = (list: List) =>
     : 'If the pane shows a sign-in page, say so in one line and stop; do not sign in. ') +
   'Publish nothing, change nothing, read nothing else, and answer with one short line.'
 
+// The board's own tools, whatever name the MCP server was registered under.
+const isBoardTool = (tool: string) => /^mcp__.*todo.*__todo_(next|claim)$/i.test(tool)
+
 export const register: Register = on => {
+  // Agents do not stop while the board has work for them, unless the owner paused it. This holds
+  // only for a session that took a task since the owner's last message, and once per task taken, so it
+  // can never go round in circles.
+  let hasWorked = false
+
+  on('prompt.submit', ($, e, next) => {
+    hasWorked = false
+    return next(e)
+  })
+
+  on('tool.call', async ($, e, next) => {
+    const result = await next(e)
+    const input = (e as { input?: { claim?: boolean; release?: boolean } }).input ?? e as { claim?: boolean; release?: boolean }
+    if (isBoardTool(e.tool) && !('deny' in result && result.deny) && !(result as { isError?: boolean }).isError &&
+      (e.tool.endsWith('todo_claim') ? !input.release : input.claim === true)) hasWorked = true
+    return result
+  })
+
+  on('classic.Stop', async ($, e, next) => {
+    const stopped = await next(e)
+    // Work in the background wakes the session by itself.
+    if (e.background_tasks?.length) return stopped
+    if (!hasWorked || shown.length !== 1 || !shown[0].isLocal || stopped?.block) return stopped
+    try {
+      const { exitCode, stdout } = await $.process.run(
+        ['node', `${HOME}/bin/todo.mjs`, shown[0].key, 'keep-going'],
+        { timeoutMs: 10000 },
+      )
+      const more = exitCode === 0 ? (JSON.parse(stdout) as { reason: string } | null) : null
+      if (!more) return stopped
+      hasWorked = false
+      return { ...stopped, block: more.reason }
+    } catch {
+      return stopped
+    }
+  })
+
   let shown: readonly List[] = []
 
   on('session.start', async ($, e, next) => {

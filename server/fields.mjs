@@ -38,6 +38,8 @@ const ROW = {
   commit: [text(200), 'text'],
   branch: [text(200), 'text'],
   version: [text(100), 'text'],
+  // Which of the project's systems the row is for; each keeps its own state.
+  systems: [(v) => Array.isArray(v) && v.length <= 8 && v.every(text(30)), 'a list of the project\'s system names, for example ["Linux", "Windows"]'],
   movedFrom: [text(200), 'text'],
   createdApprox: [text(100), 'text'],
   // The owner's input: a session only marks it handled or seen.

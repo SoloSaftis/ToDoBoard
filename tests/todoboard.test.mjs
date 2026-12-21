@@ -17,7 +17,7 @@ function sandbox(port = 0) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'todoboard-'));
   const file = path.join(dir, 'project', 'todo.json').split(path.sep).join('/');
   const registry = path.join(dir, 'projects.json');
-  fs.writeFileSync(registry, JSON.stringify({ port, projects: [
+  fs.writeFileSync(registry, JSON.stringify({ port, rules: 'off', projects: [
     { key: 'alpha', label: 'Alpha To-Do', match: 'alpha', file },
     { key: 'beta', label: 'Beta To-Do', match: 'beta', url: 'https://example.test/beta' },
   ] }));
@@ -213,7 +213,7 @@ test('MCP server: lists its tools, works on its own project and refuses another'
     assert.equal(init.result.serverInfo.name, 'todoboard');
     child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
     const names = (await call('tools/list', {})).result.tools.map((t) => t.name);
-    assert.deepEqual(names, ['todo_inbox', 'todo_wait', 'todo_next', 'todo_list', 'todo_search', 'todo_get', 'todo_claim', 'todo_finish', 'todo_ask', 'todo_add', 'todo_update', 'todo_ack', 'todo_done', 'todo_coordinate', 'todo_projects']);
+    assert.deepEqual(names, ['todo_inbox', 'todo_wait', 'todo_next', 'todo_list', 'todo_search', 'todo_get', 'todo_claim', 'todo_finish', 'todo_ask', 'todo_add', 'todo_update', 'todo_chart', 'todo_ack', 'todo_done', 'todo_coordinate', 'todo_guide', 'todo_tools', 'todo_projects']);
     assert.ok(!names.some((name) => /delete/.test(name)));
 
     assert.match((await tool('todo_list', {})).content[0].text, /^001 todo/m);
