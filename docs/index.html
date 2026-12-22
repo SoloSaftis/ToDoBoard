@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ToDoBoard: local task boards for you and your AI agents</title>
+<meta name="description" content="ToDoBoard is a local task board for you and your AI agents. Agents claim tasks, log progress and attach evidence; you see who is doing what and say yes to the result.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="icon.png" type="image/png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#"><img src="icon.png" alt="" width="28" height="28">ToDoBoard</a>
+  <nav aria-label="On this page">
+    <a href="#what">What it does</a>
+    <a href="#control">You decide</a>
+    <a href="#start">Get it</a>
+    <a href="https://github.com/SoloSaftis/ToDoBoard">GitHub</a>
+  </nav>
+</header>
+
+<main>
+  <section class="hero">
+    <p class="kicker">Version 2.0.0 · Linux · open source (MIT)</p>
+    <h1>A task board on your own computer<br>for you and your AI agents.</h1>
+    <p class="lead">ToDoBoard keeps each project's tasks in a file in that project. Agents claim tasks, log what they did and attach evidence; the board shows who is working on what, the questions waiting for you and the work ready for your review.</p>
+    <p class="actions">
+      <a class="button main" href="https://github.com/SoloSaftis/ToDoBoard/releases/latest">Download</a>
+      <a class="button" href="https://github.com/SoloSaftis/ToDoBoard">See the source</a>
+    </p>
+    <figure class="shot">
+      <picture>
+        <source srcset="dark.png" media="(prefers-color-scheme: dark)">
+        <img src="light.png" width="1000" height="832" alt="The board with a made-up release plan: four steps from design to launch, three active agents and tasks grouped by section.">
+      </picture>
+      <figcaption>The board with a made-up sample project. It follows your system's light or dark theme.</figcaption>
+    </figure>
+  </section>
+
+  <section id="what" class="band">
+    <h2>What it does</h2>
+    <div class="grid">
+      <article>
+        <h3>Who is doing what</h3>
+        <p>Agents claim tasks through MCP or the command line, log progress and attach proof. The page updates within two seconds, and Agents shows each one as active, idle or stopped.</p>
+      </article>
+      <article>
+        <h3>One file per project</h3>
+        <p>Each project keeps its list as a JSON file in its own folder. ToDoBoard itself holds no project data, and an agent can only write the list of the project it is working in.</p>
+      </article>
+      <article>
+        <h3>Plans and flow charts</h3>
+        <p>Plan a release in up to eight steps with a countdown to the date. Agents can draw flow charts whose boxes fill in as the tasks behind them are done.</p>
+      </article>
+      <article>
+        <h3>Sub-boards per system</h3>
+        <p>Split one board into Linux, Windows or other targets. Each system gets its own status, claim and evidence, and the overview shows how far each one has come.</p>
+      </article>
+      <article>
+        <h3>Work non-stop, or pause</h3>
+        <p>Let background workers take every ready task in turn, with a second, fresh agent checking each result, or pause so nobody starts anything new.</p>
+      </article>
+      <article>
+        <h3>A coordinator on your computer</h3>
+        <p>An optional small model on your own computer fills in thin tasks, flags weak proof and suggests an order. It only suggests: it never changes a task or starts work.</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="control" class="split">
+    <div>
+      <h2>You decide</h2>
+      <p>The board runs on your computer, on <code>127.0.0.1</code>, with no account and no cloud of its own. The important buttons are yours.</p>
+    </div>
+    <ul class="checks">
+      <li>Work non-stop and Pause can only be pressed by you; the agents' own tools cannot press them.</li>
+      <li>Non-stop work goes to a separate local branch. Your own checkout is never changed and nothing is pushed.</li>
+      <li>Tools for agents follow fixed rules and run in a locked Podman or Docker container. Anything unclear waits for your yes.</li>
+      <li>Be aware: the page has no sign-in, so use it on a computer where you trust the local users. Agents you ask to work send the task and code to the AI service they use.</li>
+    </ul>
+  </section>
+
+  <section id="start" class="band">
+    <h2>Get it</h2>
+    <ol class="steps">
+      <li><b>Get the code</b> with <code>git clone https://github.com/SoloSaftis/ToDoBoard.git</code>, or download it from the <a href="https://github.com/SoloSaftis/ToDoBoard/releases/latest">latest release</a>.</li>
+      <li><b>Start it</b> in that folder with <code>node server/server.mjs</code>.</li>
+      <li><b>Open</b> <code>http://127.0.0.1:47615/app</code> and press <b>+ New</b>. Name the project, pick a folder and say what you want to make; the board opens with a first task.</li>
+    </ol>
+    <p class="muted">Needs Node.js 20 or newer and nothing else. Git and an agent program such as Claude Code or Codex are used when they are there. Tested on Linux; the Windows and macOS parts are written but not yet tried there. See the <a href="https://github.com/SoloSaftis/ToDoBoard#readme">README</a> for the MCP server, the command-line tool and the Codex worker.</p>
+    <p class="muted">The newer <a href="https://solosaftis.github.io/Smia/">Smia</a> workbench builds on ToDoBoard: projects, chat with your agents and every setting in one window around the board.</p>
+  </section>
+
+  <section class="split">
+    <div>
+      <h2>Licence</h2>
+      <p>ToDoBoard is open source under the MIT License. You may use, change and share it freely, as long as the copyright and licence notice stay with it.</p>
+    </div>
+    <p class="actions end"><a class="button" href="https://github.com/SoloSaftis/ToDoBoard/blob/main/LICENSE">Read the licence</a></p>
+  </section>
+</main>
+
+<footer>
+  <p>ToDoBoard by SoloSaftis · <a href="https://github.com/SoloSaftis/ToDoBoard">GitHub</a> · <a href="https://github.com/SoloSaftis/ToDoBoard/issues">Report a problem</a></p>
+  <p class="muted">Claude Code, Codex, Node.js, Podman and Docker are names of their makers; ToDoBoard is not made by them.</p>
+</footer>
+</body>
+</html>
