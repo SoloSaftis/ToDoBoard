@@ -163,12 +163,14 @@
   // ---- The room: a counter under a sign that is lit when it is your turn, a desk for each robot, a shelf for what is done.
   const BODY = [['#ff8756', '#ffda94', '#bd443b'], ['#49debf', '#c5ffdc', '#138687'], ['#a983ff', '#ecd2ff', '#6744b6'], ['#76b8ff', '#dbefff', '#355dba'], ['#ffcb4c', '#fff5bb', '#c16a29'], ['#f789a6', '#fff1f6', '#b04168']], INK = '#211d36', H = 82;
   const LETTERS = { Y: '10001 10001 01010 00100 00100 00100 00100', O: '01110 10001 10001 10001 10001 10001 01110', U: '10001 10001 10001 10001 10001 10001 01110', R: '11110 10001 10001 11110 10100 10010 10001', T: '11111 00100 00100 00100 00100 00100 00100', N: '10001 11001 10101 10101 10011 10001 10001' };
-  const scene = $('scene'), g = scene.getContext('2d'); let W = 0, scale = 3, place = {}, shelf = 1, still = calm.matches, frame = 0, last = 0, tick = 0, seen = true, desks = [];
+  const scene = $('scene'), g = scene.getContext('2d'); let W = 0, scale = 3, place = {}, shelf = 1, still = calm.matches, frame = 0, last = 0, tick = 0, seen = true, desks = [], sides = [];
   const px = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
   function measure() {
-    const wide = $('room').clientWidth; scale = innerWidth <= 720 ? 2 : 3; W = Math.ceil(wide / scale); scene.width = W; scene.height = H; scene.style.width = W * scale + 'px'; scene.style.height = H * scale + 'px';
-    small = W < 300; const names = Object.keys(ROBOTS).filter((n) => !small || n !== 'Kit'), edge = small ? 0 : Math.max(8, (W - 413) / 2), from = edge + (small ? 74 : 92), step = (W - edge - from - (small ? 0 : 18)) / names.length;
-    counter = edge + (small ? 4 : 8); desks = names.map((n, i) => ({ n, x: Math.round(from + step * i + step / 2 - 6) }));
+    const wide = $('room').clientWidth, big = Math.max(3, Math.round(parseFloat(getComputedStyle(document.documentElement).fontSize) / 6)); document.documentElement.style.setProperty('--px', big + 'px'); scale = innerWidth <= 720 ? 2 : big; W = Math.ceil(wide / scale); scene.width = W; scene.height = H; scene.style.width = W * scale + 'px'; scene.style.height = H * scale + 'px';
+    small = W < 300; const names = Object.keys(ROBOTS).filter((n) => !small || n !== 'Kit'), inner = $('tasks').clientWidth / scale, edge = small ? 0 : (W - inner) / 2; // the room is as wide as the text under it
+    counter = Math.round(edge) + (small ? 4 : 0); const from = small ? 74 : counter + 25, step = ((small ? W : edge + inner - 28) - from) / names.length;
+    desks = names.map((n, i) => ({ n, x: Math.round(small ? from + step * i + step / 2 - 6 : from + step * (i + 1)) }));
+    sides = []; if (!small) for (let k = 1; k < 9; k++) sides.push({ x: Math.round(from - step * k) }, { x: Math.round(desks.at(-1).x + step * k) });
     $('names').replaceChildren(...desks.map((d) => { const s = el('span', '', d.n); s.style.left = (d.x + 5) * scale + 'px'; return s; })); aim(true);
   }
   let counter = 8, small = false;
@@ -196,10 +198,10 @@
     const dark = colours.dark(), wall = dark ? '#382a49' : '#75506b', plank = dark ? '#2f2340' : '#69465f', wood = dark ? '#5b3b41' : '#a8674a', line = dark ? '#472d37' : '#8c5340', yours = tasks.some((t) => t.need === 'you');
     px(0, 0, W, 54, wall); for (let x = 0; x < W; x += 12) px(x, 0, 1, 54, plank); px(0, 0, W, 3, INK); px(0, 48, W, 6, plank); px(0, 48, W, 1, dark ? '#544063' : '#93708a');
     px(0, 54, W, 28, wood); for (let y = 54; y < H; y += 6) { px(0, y, W, 1, line); for (let x = (y * 7) % 34; x < W; x += 34) px(x, y, 1, 6, line); }
-    desks.slice(0, -1).forEach((d, i) => { // the street outside
+    [...desks.slice(0, -1), ...sides].forEach((d, i) => { // the street outside
       const x = d.x - 13; px(x - 2, 9, 40, 30, INK); px(x, 11, 36, 26, dark ? '#1d2b5c' : '#8fd0e6');
       if (dark) { for (const [a, b] of [[4, 3], [12, 8], [22, 4], [31, 9], [27, 2]]) px(x + a, 11 + b, 1, 1, '#fff6d0'); if (i === 1) { px(x + 25, 14, 5, 5, '#fff1b8'); px(x + 24, 15, 7, 3, '#fff1b8'); } }
-      else { px(x + 4 + i * 5, 15, 11, 3, '#fff'); px(x + 7 + i * 5, 13, 5, 2, '#fff'); if (i === 1) px(x + 28, 13, 5, 5, '#ffe27a'); }
+      else { const c = i % 3 * 5; px(x + 4 + c, 15, 11, 3, '#fff'); px(x + 7 + c, 13, 5, 2, '#fff'); if (i === 1) px(x + 28, 13, 5, 5, '#ffe27a'); }
       for (let k = 0; k < 4; k++) { const h = [9, 13, 7, 11][(k + i) % 4]; px(x + k * 9, 37 - h, 9, h, dark ? ['#2a3a6d', '#33457c'][k % 2] : ['#d98f77', '#c9786a'][k % 2]); px(x + k * 9 + 3, 40 - h, 2, 3, dark ? '#ffd66e' : '#ffeec2'); px(x + k * 9 + 6, 40 - h, 2, 3, dark && k % 2 ? '#22305c' : dark ? '#ffd66e' : '#ffeec2'); }
       px(x + 17, 11, 2, 26, INK); px(x, 22, 36, 1, INK); px(x - 3, 38, 42, 3, dark ? '#6c4a50' : '#c98a5e');
     });
@@ -243,6 +245,7 @@
   $('still').addEventListener('click', () => move(still)); calm.addEventListener('change', () => move(!calm.matches));
   fresh(); measure(); move(!calm.matches);
   let w = $('room').clientWidth; new ResizeObserver(() => { const now = $('room').clientWidth; if (now !== w) { w = now; measure(); board(); } }).observe($('room'));
+  addEventListener('resize', () => { measure(); if (view === 'flow') board(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
   new IntersectionObserver(([e]) => { seen = e.isIntersecting; if (seen) wake(); }).observe($('room'));
 })();
