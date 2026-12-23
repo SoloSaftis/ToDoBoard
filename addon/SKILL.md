@@ -14,4 +14,4 @@ The owner's to-do lists are served from this PC by ToDoBoard (`__TODOBOARD_HOME_
 
 Change nothing on the list unless asked. Never write to a list of another project than the
 one this session is in. To give a project its own local list, see
-`__TODOBOARD_HOME__/README.md`, section "Add a project".
+`__TODOBOARD_HOME__/docs/guide.md`, section "Add a project".

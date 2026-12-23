@@ -2,13 +2,13 @@
 
 ToDoBoard is the owner's local to-do board for every project on this PC, and it is **agentic**: AI
 sessions do the work on it themselves, from start to finish; the owner sets scope and order on the
-page and answers only what is put in front of them. Read `README.md` for the full picture.
+page and answers only what is put in front of them. Read `docs/guide.md` for the full picture.
 
 ## Use the board, never a copy of it
 
 - Work through the **todoboard MCP server** (`node <ToDoBoard>/mcp/server.mjs`), or the
   command line `node <ToDoBoard>/bin/todo.mjs <key> ...` when your tool has no MCP.
-  Codex: register the server once (README, "Use with Codex / ChatGPT").
+  Codex: register the server once (`docs/guide.md`, "Use with Codex / ChatGPT").
 - Show the owner the real page at the address `todo_projects` (or `todo.mjs projects`) reports, for
   example `http://127.0.0.1:47615/<key>`. Never draw your own version of the board, never edit
   `server/page.html` to change how it looks, and never write a list file by hand: the page, the
