@@ -3,24 +3,32 @@
 // same way: whole-file read, change, atomic replace, all under a lock file so that two
 // sessions (or a session and the page) writing in the same instant cannot lose each other's
 // change. No dependencies.
-import { checkPlan, checkRelease } from './planning.mjs';
+import { besideTodo, labelOf } from './whose.mjs';
+import { usualPort } from './home.mjs';
+import { FIXED, checkPlan, checkRelease } from './planning.mjs';
 import { MAX_CHARTS, checkChart } from './charts.mjs';
 import { SYSTEM_KEYS, checkProjectSystems, expectFor, forSystem, hostSystem, normalizeSystems, projectSystems, syncSystems, validSystemName } from './systems.mjs';
 import { checkToolsPatch } from './tools.mjs';
-import { reopenAttempt } from './attempts.mjs';
+import { addWorker, reopenAttempt } from './attempts.mjs';
+import { alive, retry, withLock } from './lock.mjs';
+import { moveClaims, sinceJump } from './claim-time.mjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+/// The most agents at the same time the owner can choose. The computer and the AI subscription usually say stop before it.
+export const MAX_AGENTS = 100;
 export const HERE = path.dirname(fileURLToPath(import.meta.url));
 // The registry of projects: which lists exist and where each project keeps its own file.
 export const REGISTRY = process.env.TODO_REGISTRY || path.join(HERE, '..', 'projects.json');
 
 /// The registry. Before the first project is registered there is none yet: an empty one.
 export function config() {
-  if (!fs.existsSync(REGISTRY)) return { port: 47615, projects: [] };
-  return JSON.parse(fs.readFileSync(REGISTRY, 'utf8'));
+  if (!fs.existsSync(REGISTRY)) return { port: usualPort(), projects: [] };
+  let data; try { data = JSON.parse(fs.readFileSync(REGISTRY, 'utf8')); } catch (e) { throw e.code ? e : new Error(`The list of projects is damaged, so it is left as it is: ${REGISTRY} (${e.message})`); }
+  if (!isObject(data) || !Array.isArray(data.projects ?? []) || !(data.projects ?? []).every((p) => isObject(p) && typeof p.key === 'string')) throw new Error(`The list of projects is damaged, so it is left as it is: ${REGISTRY}`);
+  data.projects = (data.projects ?? []).map((p) => (p.label ? p : { ...p, label: labelOf(p) })); return data; // without a label: its folder's name
 }
 
 export function findList(key) {
@@ -29,41 +37,47 @@ export function findList(key) {
   return list;
 }
 
+export { withLock };
 export const now = () => new Date().toISOString();
-const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-// Windows refuses to replace or read a file for a moment while another process has it open.
-const BUSY = new Set(['EPERM', 'EACCES', 'EBUSY']);
-function retry(fn, ms = 4000) {
-  const deadline = Date.now() + ms;
-  for (;;) {
-    try { return fn(); } catch (error) {
-      if (!BUSY.has(error.code) || Date.now() > deadline) throw error;
-      pause(10);
-    }
-  }
-}
-
 export function load(file) {
   if (!fs.existsSync(file)) return { docs: {} };
   const data = JSON.parse(retry(() => fs.readFileSync(file, 'utf8')));
-  if (!data || typeof data.docs !== 'object' || data.docs === null) throw new Error(`${file} is not a list file`);
-  return data;
+  if (!isObject(data) || !isObject(data.docs) || !Object.values(data.docs).every(isObject)) throw new Error(`${file} is not a list file`);
+  return moveClaims(data);
+}
+
+/// Whether a file may be another one than when this was last asked: from its size, times and place on the disk, without reading it.
+export function stampOf(file) {
+  try { const s = fs.statSync(file, { bigint: true }); return [s.ino, s.size, s.mtimeNs, s.ctimeNs].join(' '); } catch { return 'none'; }
 }
 
 const MAX_LIST_BYTES = 20 * 1024 * 1024;
+
+/// Copies a writer left when it was killed while saving: "<list>.<process>.<time>.tmp". Only those whose process is gone, and
+/// at most one look a minute for each list.
+const swept = new Map();
+function sweep(file) {
+  if (Date.now() - (swept.get(file) ?? 0) < 60000) return; swept.set(file, Date.now());
+  const base = `${path.basename(file)}.`, dir = path.dirname(file);
+  let names; try { names = fs.readdirSync(dir); } catch { return; } // a folder may be closed for listing and still take the save
+  for (const name of names) {
+    const pid = name.startsWith(base) && /^(\d+)\.\d+\.tmp$/.exec(name.slice(base.length))?.[1];
+    if (pid && !alive(Number(pid))) try { fs.unlinkSync(path.join(dir, name)); } catch { /* another writer was first */ }
+  }
+}
 
 /// Write the whole list beside the file, then swap it in. `beforeSwap` runs last, right before
 /// the swap (the lock's ownership check), so nothing slow sits between that check and the save.
 export function save(file, data, beforeSwap = () => {}) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
+  sweep(file);
   const temp = `${file}.${process.pid}.${Date.now()}.tmp`;
   try {
     const body = `${JSON.stringify(data, null, 1)}\n`;
     // A list stays small enough to load quickly everywhere; refuse a change that would bloat it.
     if (body.length > MAX_LIST_BYTES) throw new Error('The list file would grow beyond 20 MB; the change was not saved');
     fs.writeFileSync(temp, body, 'utf8');
-    beforeSwap();
-    retry(() => fs.renameSync(temp, file));
+    retry(() => { beforeSwap(); fs.renameSync(temp, file); }); // the check again before each try
   } finally {
     if (fs.existsSync(temp)) fs.unlinkSync(temp);
   }
@@ -71,7 +85,7 @@ export function save(file, data, beforeSwap = () => {}) {
 
 /// Changes whenever the content does (two writes in the same instant with the same size included).
 export function version(file) {
-  try { return crypto.createHash('sha1').update(retry(() => fs.readFileSync(file))).digest('hex'); } catch { return 'none'; }
+  try { return crypto.createHash('sha1').update(retry(() => fs.readFileSync(file))).digest('hex') + sinceJump(); } catch { return 'none'; }
 }
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -98,89 +112,15 @@ export function merge(target, patch) {
   return target;
 }
 
-// A lock file holds "<pid>:<token>" of the process that took it.
-const STALE_LOCK_MS = 4000; // a lock this old whose process is gone was left by a crash
-const HUNG_LOCK_MS = 60000; // a lock this old is broken even if its process still runs (hung)
-const LOCK_WAIT_MS = 15000;
-
-function alive(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; }
-}
-const holderOf = (lock) => { try { return fs.readFileSync(lock, 'utf8'); } catch { return null; } };
-
-/// A lock left behind: its process is gone (and it is not brand new), or it is very old.
-/// Returns the holder text of exactly the lock judged, or null when the lock is in use.
-function abandoned(lock) {
-  const holder = holderOf(lock);
-  if (holder === null) return null;
-  const age = Date.now() - fs.statSync(lock).mtimeMs;
-  if (age > HUNG_LOCK_MS) return holder;
-  if (age <= STALE_LOCK_MS) return null;
-  return alive(Number(holder.split(':')[0])) ? null : holder;
-}
-
-/// Break a lock left behind. Breakers take turns through "<list>.lock.break", and the one whose
-/// turn it is judges the lock again before removing it. While the dead lock exists no writer
-/// can take a new one, so what it removes is exactly the lock it judged.
-function breakStale(lock, judged) {
-  const turn = `${lock}.break`;
-  const mine = `${process.pid}:${Math.random().toString(36).slice(2)}`;
-  try {
-    const fd = fs.openSync(turn, 'wx');
-    try { fs.writeSync(fd, mine); } finally { fs.closeSync(fd); }
-  } catch {
-    // Another breaker has the turn. It is cleared only when that breaker is gone (or hung for a minute),
-    // never because a live breaker was slow.
-    try { if (abandoned(turn) !== null) fs.unlinkSync(turn); } catch { /* gone */ }
-    return;
-  }
-  try {
-    if (holderOf(lock) !== judged || abandoned(lock) !== judged) return;
-    // Move it aside before deleting, and put back anything that is not the lock judged dead.
-    const aside = `${lock}.${process.pid}.${Math.random().toString(36).slice(2)}.stale`;
-    fs.renameSync(lock, aside);
-    if (holderOf(aside) !== judged) { try { fs.linkSync(aside, lock); } catch { /* a new holder exists */ } }
-    fs.unlinkSync(aside);
-  } catch { /* already gone */ } finally {
-    if (holderOf(turn) === mine) { try { fs.unlinkSync(turn); } catch { /* gone */ } }
-  }
-}
-
-/// Run `fn(stillMine)` with the list file locked against every other writer on this PC.
-/// `stillMine()` throws when the lock was taken away (only possible after a minute's hang), so
-/// a writer never saves a stale copy over newer writes. Waiting blocks the calling process,
-/// the page server included, for at most eight seconds.
-export function withLock(file, fn) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const lock = `${file}.lock`;
-  const token = `${process.pid}:${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
-  const deadline = Date.now() + LOCK_WAIT_MS;
-  for (;;) {
-    try {
-      const fd = fs.openSync(lock, 'wx');
-      try { fs.writeSync(fd, token); } finally { fs.closeSync(fd); }
-      break;
-    } catch (error) {
-      if (error.code !== 'EEXIST' && !BUSY.has(error.code)) throw error;
-      try {
-        const judged = abandoned(lock);
-        // Only the very lock judged dead is broken; then wait a moment and try again, like any other wait.
-        if (judged !== null) breakStale(lock, judged);
-      } catch { /* the lock went away or cannot be read just now: wait and look again */ }
-      if (Date.now() > deadline) throw new Error('The list is busy (locked by another writer); try again');
-      pause(10);
-    }
-  }
-  const stillMine = () => { if (holderOf(lock) !== token) throw new Error('The list lock was taken over while this write waited; nothing was saved, try again'); };
-  try { return fn(stillMine); } finally {
-    if (holderOf(lock) === token) { try { fs.unlinkSync(lock); } catch { /* already gone */ } }
-  }
-}
-
 /// Read, change and save the whole list in one locked step. `change(data)` mutates `data`
 /// and returns what the caller wants back; when it throws, the file is left untouched.
+/// A project whose folder is gone (moved, or on a disk that is not connected) is not made anew somewhere it is not.
+function projectThere(file) {
+  const folder = besideTodo(file);
+  if (folder && !fs.existsSync(folder)) throw new Error(`The project's folder is not there: ${folder}. Nothing was written. Connect its disk, or put the folder back.`);
+}
 export function transact(file, change) {
+  projectThere(file);
   return withLock(file, (stillMine) => {
     const data = load(file);
     const result = change(data);
@@ -201,6 +141,10 @@ export function nextNumber(data) {
     .reduce((max, [, doc]) => Math.max(max, Number(doc.no) || 0), Number(data.lastNo) || 0) + 1;
 }
 
+/// Whether somebody holds this row now, on any of its systems.
+const holds = (state) => Boolean(state?.claim?.by && Date.parse(state.claim.until) > Date.now());
+const claimed = (doc) => holds(doc) || Object.values(isObject(doc.systems) ? doc.systems : {}).some(holds);
+
 /// One change to already-loaded data. `op` is set | update | delete. Returns the stored document (or null).
 /// An update body may carry two instructions that run under the lock:
 ///   $expect { "status": "todo", "claim.by": null }  refuse (Conflict) unless the stored row still has these values
@@ -209,6 +153,9 @@ export function writeInto(data, op, docPath, body) {
   if (!PATH.test(String(docPath))) throw new Error('Bad document path');
   if (op === 'delete') {
     if (docPath === 'meta/summary') throw new Error('The header of a list stays');
+    const doc = data.docs[docPath];
+    if (doc && claimed(doc)) throw new Conflict('An agent is working on this task now. Stop it first');
+    if (doc && isObject(body?.$expect)) for (const [key, want] of Object.entries(body.$expect)) if (JSON.stringify(at(doc, key) ?? null) !== JSON.stringify(want ?? null)) throw new Conflict(`${docPath} changed since it was read (${key})`);
     delete data.docs[docPath];
     return null;
   }
@@ -234,12 +181,20 @@ export function writeInto(data, op, docPath, body) {
   // A list of system names replaces the row's systems (keeping the states of those it keeps).
   const newSystems = docPath.startsWith('tasks/') && (Array.isArray(rest.systems) || rest.systems === null)
     ? normalizeSystems(rest.systems, data.docs[docPath]?.systems, projectSystems(data)) : undefined;
-  if (newSystems !== undefined) { rest = { ...rest }; delete rest.systems; }
+  if (newSystems !== undefined) {
+    rest = { ...rest }; delete rest.systems;
+    // Taking a system off throws its state away: never while an agent works there.
+    for (const [name, state] of Object.entries(isObject(data.docs[docPath]?.systems) ? data.docs[docPath].systems : {})) if (!newSystems?.[name] && holds(state)) throw new Conflict(`An agent is working on this task for ${name} now. Stop it first`);
+  }
   if (docPath === 'meta/summary') {
-    if ('dispatchLimit' in rest && (!Number.isInteger(rest.dispatchLimit) || rest.dispatchLimit < 1 || rest.dispatchLimit > 8))
-      throw new Error('Agent limit must be between one and eight.');
+    if ('dispatchLimit' in rest && (!Number.isInteger(rest.dispatchLimit) || rest.dispatchLimit < 1 || rest.dispatchLimit > MAX_AGENTS))
+      throw new Error(`Agent limit must be between 1 and ${MAX_AGENTS}.`);
     if ('dispatchPaused' in rest && typeof rest.dispatchPaused !== 'boolean') throw new Error('Invalid pause setting.');
     if ('nonStop' in rest && typeof rest.nonStop !== 'boolean') throw new Error('Non-stop is on or off.');
+    // A number the owner chooses now counts for the background workers too. One from before that never did (dispatchLimitAt tells).
+    const before = data.docs['meta/summary'];
+    if (Object.hasOwn(rest, 'dispatchLimit') && (op === 'update' || rest.dispatchLimit !== before?.dispatchLimit)) rest = { ...rest, dispatchLimitAt: now() };
+    else if (Object.hasOwn(rest, 'dispatchLimitAt')) { rest = { ...rest }; delete rest.dispatchLimitAt; if (before?.dispatchLimitAt && rest.dispatchLimit === before.dispatchLimit) rest.dispatchLimitAt = before.dispatchLimitAt; }
     if (Object.hasOwn(rest, 'tools')) checkToolsPatch(rest.tools, data.docs['meta/summary']?.tools);
     if (isObject(append) && Object.hasOwn(append, 'tools')) throw new Error('Tools cannot be appended.');
     if (isObject(append) && Object.hasOwn(append, 'release')) throw new Error('A release cannot be appended.');
@@ -266,7 +221,8 @@ export function writeInto(data, op, docPath, body) {
   }
   if (docPath.startsWith('tasks/')) {
     checkPlan(rest);
-    if (isObject(append) && ['deadline','pace','effort'].some(k => Object.hasOwn(append, k))) throw new Error('Planning fields cannot be appended.');
+    const one = isObject(append) && [...Object.keys(FIXED), 'deadline', 'status', 'owner'].find((k) => Object.hasOwn(append, k));
+    if (one) throw new Error(`${one} holds one word; nothing can be appended to it`);
   }
   if (op === 'set') {
     // A new header never loses what the owner decided about tools.
@@ -289,6 +245,14 @@ export function writeInto(data, op, docPath, body) {
           if (want && state.claim?.by && Date.parse(state.claim.until) > Date.now()) throw new Conflict('Already claimed');
           continue;
         }
+        if (key === '$systems') { // the systems the writer saw, with how far each was
+          if (JSON.stringify(Object.entries(doc.systems ?? {}).map(([n, s]) => [n, s.status ?? 'todo']).sort()) !== JSON.stringify([...want].sort())) throw new Conflict(`${docPath} changed on one of its systems`);
+          continue;
+        }
+        if (key === '$tools') { // when the tool the owner looked at was looked up: a newer record is a new decision
+          for (const [name, seen] of Object.entries(want)) if ((doc.tools?.[name]?.at ?? null) !== seen) throw new Conflict(`${name} was looked up again meanwhile`);
+          continue;
+        }
         if (key === '$open') {
           if (want && (state.status === 'done' || state.status === 'dropped')) throw new Conflict(`${docPath} is ${state.status} now${system ? ` on ${system}` : ''}`);
           continue;
@@ -297,13 +261,19 @@ export function writeInto(data, op, docPath, body) {
       }
     }
     if (docPath.startsWith('tasks/') && ['done','dropped'].includes(doc.status)) delete doc.startRequested;
-    if (docPath.startsWith('tasks/') && given.ownerAction?.what === 'reopened') reopenAttempt(system ? doc.systems?.[system] ?? {} : doc);
+    if (docPath.startsWith('tasks/') && given.ownerAction?.what === 'reopened') { const state = system ? doc.systems?.[system] ?? {} : doc; reopenAttempt(state); delete doc.sectionBefore; } // the owner wants it done now, wherever it was before
+    const wasDone = docPath.startsWith('tasks/') ? [doc, ...Object.values(isObject(doc.systems) ? doc.systems : {})].filter(isObject).map((s) => [s, s.status === 'done']) : [];
+    if (newSystems && !isObject(doc.systems)) delete doc.review; // it was about the one shared state
     merge(doc, rest);
+    // Opened again, or closed without a word about a review: what was checked is no longer what counts.
+    for (const [state, was] of wasDone) if (was !== (state.status === 'done') && (was || !Object.hasOwn(given, 'review')) && !(isObject(doc.systems) && state === doc)) delete state.review;
     // A shared row that gets systems while a session works on it: the work goes on, on that session's system.
     if (newSystems && !isObject(doc.systems) && doc.claim?.by && Date.parse(doc.claim.until) > Date.now()) {
       const names = Object.keys(newSystems), home = hostSystem(names) ?? names[0];
       if (home) for (const key of SYSTEM_KEYS) if (doc[key] !== undefined) newSystems[home][key] = structuredClone(doc[key]);
     }
+    // Who worked on a system that is taken off still worked on the task.
+    if (newSystems !== undefined) for (const [name, state] of Object.entries(isObject(doc.systems) ? doc.systems : {})) if (!newSystems?.[name]) for (const w of Array.isArray(state?.worked) ? state.worked : []) addWorker(doc, w);
     if (newSystems !== undefined) { if (newSystems) doc.systems = newSystems; else delete doc.systems; }
     if (isObject(append)) {
       for (const [key, items] of Object.entries(append)) {

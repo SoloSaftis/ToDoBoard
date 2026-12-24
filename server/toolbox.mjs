@@ -30,7 +30,7 @@ export const imageOf = (tool) => (tool.kind === 'image' ? `docker.io/${tool.imag
 export const runnable = (tool) => Boolean(tool.pin && !tool.secrets && (tool.kind === 'image' ? /^mcp\/[a-z0-9._-]+$/i.test(tool.image) && /^sha256:[a-f0-9]{64}$/.test(tool.pin) : RUNTIME[tool.kind] && tool.package));
 
 export class Toolbox {
-  #running = new Map(); #fetching = new Map();
+  #running = new Map(); #fetching = new Map(); #opening = new Map(); #round = 0;
   constructor({ program } = {}) { this.program = program; } // tests give a program of their own
   async #engine() {
     const e = this.program ?? await findEngine();
@@ -53,16 +53,24 @@ export class Toolbox {
     return Boolean(done);
   }
 
+  /// The tool, started once however many ask for it at the same moment: they wait for the same start.
   async #open(id, tool, folder) {
+    for (let going; (going = this.#opening.get(id));) { const box = await going; if (box.pin === tool.pin && !box.gone) return box; }
     const old = this.#running.get(id);
     if (old && old.pin === tool.pin && !old.gone) return old;
     if (old) this.#stop(id);
-    if (this.#running.size >= MAX_RUNNING) {
+    // A tool that is still starting has its place too.
+    if (new Set([...this.#running.keys(), ...this.#opening.keys()]).size >= MAX_RUNNING) {
       const idle = [...this.#running].filter(([, b]) => !b.waiting.size).sort((a, b) => a[1].used - b[1].used)[0];
       if (!idle) throw new Error(`${MAX_RUNNING} tools are busy now; try again in a moment`);
       this.#stop(idle[0]);
     }
-    const e = await this.#engine(), name = `todoboard-tool-${crypto.randomBytes(6).toString('hex')}`;
+    const start = this.#begin(id, tool, folder); this.#opening.set(id, start);
+    try { return await start; } finally { this.#opening.delete(id); }
+  }
+  async #begin(id, tool, folder) {
+    const round = this.#round, e = await this.#engine(), name = `todoboard-tool-${crypto.randomBytes(6).toString('hex')}`;
+    if (round !== this.#round) throw new Error('The tool was stopped');
     const box = { name, pin: tool.pin, waiting: new Map(), next: 1, used: Date.now(), gone: false, buffer: '', errors: '' };
     box.child = spawn(e, containerArgs(tool, { name, folder }), { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     const end = (why) => { box.gone = true; clearInterval(box.timer); for (const w of box.waiting.values()) w.fail(new Error(why)); box.waiting.clear(); if (this.#running.get(id) === box) this.#running.delete(id); };
@@ -74,12 +82,13 @@ export class Toolbox {
       box.buffer += d;
       if (box.buffer.length > 20e6) { this.#stop(id); return; }
       const lines = box.buffer.split('\n'); box.buffer = lines.pop();
-      for (const line of lines) {
+      // What the tool writes is its own: whatever throws here ends this tool, never the board.
+      for (const line of lines) try {
         let m; try { m = JSON.parse(line); } catch { continue; }
         if (m?.method && m.id !== undefined) { box.child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: m.id, ...(m.method === 'ping' ? { result: {} } : { error: { code: -32601, message: 'Not offered' } }) })}\n`); continue; }
         const w = box.waiting.get(m?.id); if (!w) continue;
-        box.waiting.delete(m.id); if (m.error) w.fail(new Error(String(m.error.message ?? 'The tool refused').slice(0, 1000))); else w.done(m.result);
-      }
+        box.waiting.delete(m.id); if (m.error) w.fail(new Error((typeof m.error.message === 'string' ? m.error.message : 'The tool refused').slice(0, 1000))); else w.done(m.result);
+      } catch { this.#stop(id); end('The tool answered in a form the board does not understand'); break; }
     });
     box.timer = setInterval(() => { if (!box.waiting.size && Date.now() - box.used > IDLE_MS) this.#stop(id); }, 30000); box.timer.unref();
     this.#running.set(id, box);
@@ -103,10 +112,11 @@ export class Toolbox {
 
   /// What a tool offers, or the answer to one call of it. `who` keeps agents' sessions (a browser
   /// with its open page, say) apart.
-  async use(who, name, tool, { folder, call, args } = {}) {
+  async use(who, name, tool, { folder, project, call, args, still = () => true } = {}) {
     if (!runnable(tool)) throw new Error('The board cannot run this tool in a container');
     if (!await this.#ready(tool)) return { fetching: true };
-    const box = await this.#open(JSON.stringify([who, name]), tool, folder);
+    if (!still()) throw new Error('The owner does not allow this tool any more. Work without it.');
+    const box = await this.#open(JSON.stringify([who, project ?? '', name]), tool, folder); if (!still()) { this.stopTool(name); throw new Error('The owner does not allow this tool any more. Work without it.'); }
     return call ? this.#send(box, 'tools/call', { name: call, arguments: args ?? {} }) : this.#send(box, 'tools/list', {});
   }
 
@@ -118,5 +128,5 @@ export class Toolbox {
     const kill = setTimeout(() => box.child.kill(), 3000); kill.unref();
   }
   stopTool(name) { for (const id of [...this.#running.keys()]) if (JSON.parse(id).at(-1) === name) this.#stop(id); }
-  stopAll() { for (const id of [...this.#running.keys()]) this.#stop(id); }
+  stopAll() { this.#round++; for (const id of [...this.#running.keys()]) this.#stop(id); }
 }

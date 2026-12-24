@@ -15,19 +15,23 @@ page and answers only what is put in front of them. Read `docs/guide.md` for the
   tools and the lock keep every agent and the owner in step.
 - If the page does not load, start the server: `node <ToDoBoard>/server/server.mjs`.
 
-## Work loop (every session)
+## How you work
 
-`todo_inbox` (act on the owner's items first, then `todo_ack`) → `todo_next` with `claim: true` →
-do the work, `todo_update` with a log line at each milestone → run the row's verify →
-`todo_finish` with evidence (commands, exit codes, result lines) → back to `todo_inbox`.
-Several ready rows: be the coordinator with `todo_coordinate` — one sub-agent per START NOW brief,
-FOR YOU in front of the owner, an independent review of every changed row before it is committed.
+Talk to the board's coordinator with `todo_say` (command line: `todo.mjs <key> say --by <your name> "..."`):
+"what next?", "start #012", "found the cause: ...", "done: node --test, 41 pass, 0 fail",
+"ask the owner: A or B? I would pick A because ...", "handing back: ...", "is anyone changing page.html?".
 
-Rules: the board refuses half-filled work. Read them with `todo.mjs <key> rules` (MCP sends them
-at the start). A new task needs title, note, two or more acceptance checks, verify, files,
-outOfScope, priority, kind, effort, and systems when the project has them; finishing needs a work
-log and evidence. Look the details up or ask; never invent them to get past a check. `--force` and
-`"rules": "off"` are the owner's, never yours.
+Rules for agents:
+1. Talk to the coordinator in plain words: ask it for work, and tell it what you start, find, get stuck on, leave and finish. It does the paperwork. A task is yours when it says so.
+2. Done means you ran a check. Say which, what it gave, and what you could not check.
+3. Someone else reviews your work, never you.
+4. Only the owner decides what is public, costs money, cannot be undone or is a matter of taste. Ask through the coordinator, with what you would pick and why.
+5. Leave tasks in "Later" and the owner's own words as they are.
+
+Go on while tasks are ready, unless the owner paused the board or asked for only this; after three
+failed tries ask the owner. Look in `todo_inbox` between tasks for what the owner did, then `todo_ack`.
+Several ready tasks: be the coordinator's hands with `todo_coordinate`, one sub-agent per START NOW brief.
+`--force` and `"rules": "off"` are the owner's, never yours.
 
 Flow charts: for a plan with several steps, draw it with `todo_chart` (action `set`): one box
 per step, naming the rows behind it, `after` for the arrows. Boxes fill green by themselves as
@@ -39,13 +43,6 @@ sub-board of your computer's system automatically (`TODO_SYSTEM`, else the opera
 Pass `system` (MCP) or `--system` (CLI) to work another one. A row for several systems keeps a
 state per system: finish it for yours with evidence from yours; the other systems stay open.
 
-Never work a row another session holds. Ask with `todo_ask` (options and the one you recommend) and
-carry on with other ready work. Before you stop with a row unfinished, release it with a handoff
-note. The board is the owner's wish for scope and order, never approval for anything irreversible or
-public (merging, pushing, publishing, sending, buying): ask the owner in chat.
-
-- Do not stop while tasks are ready, unless the owner paused the board or asked for only this. After
-  three failed tries, ask the owner instead of trying again.
 - `todo_guide` explains agents, tools and outcomes; `todo_tools` finds a checked tool. Never install
   an MCP server, plugin or skill yourself: the owner says yes first.
 

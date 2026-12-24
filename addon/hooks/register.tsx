@@ -17,8 +17,8 @@ const request = (list: List) =>
     : 'If the pane shows a sign-in page, say so in one line and stop; do not sign in. ') +
   'Publish nothing, change nothing, read nothing else, and answer with one short line.'
 
-// The board's own tools, whatever name the MCP server was registered under.
-const isBoardTool = (tool: string) => /^mcp__.*todo.*__todo_(next|claim)$/i.test(tool)
+// The board's own tools: Smia suggests the name `smia` for its MCP server, and older set-ups use one with `todo` in it.
+const isBoardTool = (tool: string) => /^mcp__.*(todo|smia).*__todo_(next|claim|say)$/i.test(tool)
 
 export const register: Register = on => {
   // Agents do not stop while the board has work for them, unless the owner paused it. This holds
@@ -33,9 +33,9 @@ export const register: Register = on => {
 
   on('tool.call', async ($, e, next) => {
     const result = await next(e)
-    const input = (e as { input?: { claim?: boolean; release?: boolean } }).input ?? e as { claim?: boolean; release?: boolean }
+    const input = (e as { input?: { claim?: boolean; release?: boolean; text?: string } }).input ?? e as { claim?: boolean; release?: boolean; text?: string }
     if (isBoardTool(e.tool) && !('deny' in result && result.deny) && !(result as { isError?: boolean }).isError &&
-      (e.tool.endsWith('todo_claim') ? !input.release : input.claim === true)) hasWorked = true
+      (e.tool.endsWith('todo_say') ? /^\W*(?:#?\d+\W+)?(?:i\s.*?)?(?:start|tak(?:e|ing)|begin|done|finished)\b/i.test(input.text ?? '') : e.tool.endsWith('todo_claim') ? !input.release : input.claim === true)) hasWorked = true
     return result
   })
 

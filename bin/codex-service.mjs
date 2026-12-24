@@ -36,6 +36,7 @@ Environment=${quote('TODO_CODEX_STATE='+state)}
 Environment=${quote('CODEX_HOME='+login)}
 ${personal ? 'Environment='+quote('TODO_SMIA='+personal)+'\n' : ''}Environment=${quote('PATH='+path.dirname(process.execPath)+':/usr/local/bin:/usr/bin:/bin')}
 ExecStart=${[process.execPath,'bin/coordinator.mjs',automatic ? '--codex-auto' : '--start-only',key,automatic ? '2' : '8',process.execPath,'bin/codex-worker.mjs',key,repo,state,codex].map(quote).join(' ')}
+UnsetEnvironment=NODE_TEST_CONTEXT
 Restart=on-failure
 RestartSec=15
 TimeoutStopSec=12
@@ -46,7 +47,7 @@ PrivateDevices=true
 ProtectSystem=strict
 ProtectHome=tmpfs
 BindReadOnlyPaths=${ro.map(quote).join(' ')}${personal ? ' '+quote('-'+personal) : ''}
-BindPaths=${[data,state,login].map(quote).join(' ')}
+BindPaths=${[data,state,login].map(quote).join(' ')}${personal ? ' '+quote('-'+path.join(personal,'room')) : ''}
 InaccessiblePaths=-/mnt -/media -/run/media
 
 [Install]
@@ -55,7 +56,8 @@ WantedBy=default.target
 }
 export function install(action, key, source, ...extra) {
   if (process.platform !== 'linux') throw Error('The login service requires Linux with systemd.');
-  if (extra.length || !key) throw Error('Usage: node install.mjs --codex|--codex-auto PROJECT [GIT_ROOT] | --remove-codex PROJECT');
+  if (extra.length || !key) throw Error('Usage: --codex|--codex-auto PROJECT [GIT_ROOT] | --remove-codex PROJECT (ToDoBoard\'s installer passes these)');
+  if (process.env.TODO_HOME) throw Error('A separate copy (TODO_HOME) gets no login service: it would take the place of the everyday one.');
   checkKey(key);
   process.umask(0o077);
   const home = os.homedir();
@@ -87,7 +89,7 @@ export function install(action, key, source, ...extra) {
   const automatic = action === '--codex-auto';
   const text = unit({personal:smiaFolder(),automatic,key,repo,state,data,codex,auth,registry:fs.realpathSync(REGISTRY)});
   fs.mkdirSync(state,{recursive:true,mode:0o700});
-  fs.mkdirSync(smiaFolder(),{recursive:true}); // the owner's settings and context, read by every worker
+  fs.mkdirSync(path.join(smiaFolder(),'room'),{recursive:true}); // the owner's settings and context, read by every worker
   fs.mkdirSync(folder,{recursive:true});
   fs.writeFileSync(file+'.tmp',text,{mode:0o600,flag:'wx'});
   fs.renameSync(file+'.tmp',file);

@@ -54,6 +54,7 @@ fs.writeFileSync(process.argv[process.argv.indexOf('--output-last-message')+1], 
 });
 
 test('automatic login mode requires opt-in and caps the pool at two', () => {
+  assert.match(unit({...config,personal:'/home/u/smia'}), /BindPaths=.* "-\/home\/u\/smia\/room"\n/);
   assert.match(unit({...config,automatic:true}), /"--codex-auto" "sample" "2"/);
   assert.doesNotMatch(unit(config), /--codex-auto/);
 });

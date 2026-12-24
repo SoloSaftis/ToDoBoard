@@ -12,8 +12,8 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'coordinator-'));
 const registry = path.join(dir, 'projects.json');
-process.env.TODO_REGISTRY = registry;
-const keys = ['auto','queue','watch','run','stop','idle','limits','drop','missing','automatic'];
+process.env.TODO_REGISTRY = registry; process.env.TODO_SMIA = path.join(dir, 'smia'); process.env.TODO_FREE_MEMORY = '64e9'; process.env.TODO_AGENT_MEMORY = '1e9';
+const keys = ['auto','queue','watch','run','stop','idle','limits','drop','missing','automatic','words','quiet','tries'];
 const file = k => path.join(dir, k+'.json');
 fs.writeFileSync(registry, JSON.stringify({ projects: keys.map(key => ({key, file:file(key)})) }));
 const L = await import('../server/lists.mjs');
@@ -127,7 +127,7 @@ test('owner Stop prevents a late completion and immediate relaunch',async t=>{
 test('board limits above four apply, and unknown paths wait for exclusive access',()=>{
   const k='limits';
   S.write(file(k),'set','meta/summary',{dispatchLimit:6});
-  assert.throws(()=>S.write(file(k),'update','meta/summary',{dispatchLimit:9}));
+  assert.throws(()=>S.write(file(k),'update','meta/summary',{dispatchLimit:101}));S.write(file(k),'update','meta/summary',{dispatchLimit:100});S.write(file(k),'update','meta/summary',{dispatchLimit:6});
   for(let i=0;i<7;i++) add(k,'path'+i);
   for(let i=0;i<6;i++) assert.equal(claim(k,'agent'+i),'path'+i);
   assert.equal(claim(k,'agent6'),undefined);
@@ -195,7 +195,48 @@ test('managed automatic worker reports its mode and takes ordinary work once',as
     {cwd:root,env:{...process.env,TODO_CODEX_STATE:dir}});
   t.after(()=>proc.kill());
   await until(()=>row(key,'ordinary').status==='done');
-  assert.equal(fs.readFileSync(path.join(dir,'heartbeat'),'utf8'),'auto '+proc.pid);
+  assert.equal(fs.readFileSync(path.join(dir,'heartbeat'),'utf8'),'auto '+proc.pid+' 2');
   assert.equal(row(key,'ordinary').log.filter(l=>l.by==='codex-1'&&l.text==='checking fixture').length,1);
   proc.kill(); await once(proc,'exit');
+});
+
+/// A worker that writes down each card it gets, then hands in; the first run waits until the test lets it go.
+const handsIn=(name)=>`const fs=require('fs');let data='';process.stdin.on('data',c=>data+=c);process.stdin.on('end',()=>{
+  fs.appendFileSync(${JSON.stringify(path.join(dir,name+'.cards'))},JSON.stringify(JSON.parse(data).card)+'\\n');
+  const go=()=>fs.existsSync(${JSON.stringify(path.join(dir,name+'.go'))})?console.log(JSON.stringify({status:'done',evidence:'worker ran the tests, 5 pass'})):setTimeout(go,30);go();
+});`;
+const cards=(name)=>{try{return fs.readFileSync(path.join(dir,name+'.cards'),'utf8').trim().split('\n').map(x=>JSON.parse(x));}catch{return [];}};
+const letGo=(name)=>fs.writeFileSync(path.join(dir,name+'.go'),'');
+/// What the page writes when the owner says something on a task an agent has.
+const ownerWrites=(k,id,text)=>{const at=new Date().toISOString();patch(k,id,{comments:[{by:'owner',at,text}],handedBack:{at,what:'back',text,taken:true,read:false}});};
+
+test('the owner writes while the background worker works: not finished, back in Ready with the words first',async t=>{
+  const k='words'; add(k,'other',{files:['other'],owner:'owner'}); add(k,'one',{note:'first wish'});
+  const proc=start(k,handsIn(k)); t.after(()=>proc.kill());
+  await until(()=>cards(k).length===1); assert.doesNotMatch(cards(k)[0],/make it blue/);
+  S.write(file(k),'set','meta/summary',{dispatchPaused:true}); // so that the board stands still to be looked at
+  ownerWrites(k,'one','make it blue'); letGo(k); await until(()=>!row(k,'one').claim);
+  const r=row(k,'one'); assert.equal(r.status,'todo'); assert.equal(r.evidence,undefined); assert.equal(r.review,undefined); assert.equal(r.doneAt??null,null);
+  assert.match(r.log.at(-1).text,/worker ran the tests, 5 pass.*the owner wrote something meanwhile/,'what the worker did is kept');
+  add(k,'urgent',{priority:'urgent'}); const {rows}=L.rowsOf(k,{name:'next'}); assert.equal(L.readyRows(rows,{name:'next'})[0].id,'one','before anything else that is ready');
+  assert.match(L.cardOf(rows.find(x=>x.id==='one'),rows),/^The owner wrote[^\n]*make it blue/);
+  patch(k,'urgent',{status:'dropped'}); S.write(file(k),'update','meta/summary',{dispatchPaused:false});
+  await until(()=>row(k,'one').status==='done'); assert.match(cards(k)[1],/The owner wrote[^\n]*make it blue/); assert.equal(cards(k).length,2,'the words are read once, and the next result counts');
+  proc.kill();await once(proc,'exit');
+});
+
+test('no new words: the background worker finishes as before, also when the owner wrote before it started',async t=>{
+  const k='quiet'; add(k,'plain'); add(k,'read',{comments:[{by:'owner',at:new Date().toISOString(),text:'keep it short'}]}); letGo(k);
+  const proc=start(k,handsIn(k)); t.after(()=>proc.kill());
+  await until(()=>row(k,'plain').status==='done'&&row(k,'read').status==='done');
+  assert.equal(row(k,'plain').evidence,'worker ran the tests, 5 pass'); assert.equal(cards(k).length,2); assert.ok(cards(k).some(c=>/keep it short/.test(c)));
+  proc.kill();await once(proc,'exit');
+});
+
+test('the owner writes during the last try: it goes back to Ready, and no question is put in the way',async t=>{
+  const k='tries',at=new Date().toISOString(); add(k,'one',{attempts:Array.from({length:5},()=>({by:'x',from:at,to:at,outcome:'partial',why:'half'}))});
+  const proc=start(k,handsIn(k)); t.after(()=>proc.kill());
+  await until(()=>cards(k).length===1); S.write(file(k),'set','meta/summary',{dispatchPaused:true}); ownerWrites(k,'one','try the other way'); letGo(k);
+  await until(()=>!row(k,'one').claim); await sleep(300); assert.equal(row(k,'one').status,'todo'); assert.equal(row(k,'one').decision,undefined);
+  proc.kill();await once(proc,'exit');
 });

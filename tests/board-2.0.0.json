@@ -1,0 +1,318 @@
+{
+ "docs": {
+  "meta/summary": {
+   "updatedAt": "2026-12-23T23:55:14.512Z",
+   "now": "New list.",
+   "run": {
+    "active": false
+   },
+   "charts": {
+    "opening": {
+     "id": "opening",
+     "title": "Opening day",
+     "steps": [
+      {
+       "id": "a",
+       "label": "Prices",
+       "rows": [
+        "prices"
+       ]
+      },
+      {
+       "id": "b",
+       "label": "Order page",
+       "rows": [
+        "order-page"
+       ],
+       "after": [
+        "a"
+       ]
+      }
+     ],
+     "updatedAt": "2026-12-23T23:55:15.442Z"
+    }
+   },
+   "dispatchLimit": 3,
+   "release": {
+    "name": "Opening",
+    "deadline": "2027-03-01T08:00",
+    "steps": [
+     {
+      "name": "Prices",
+      "date": "2027-01-15",
+      "tasks": [
+       "prices"
+      ]
+     },
+     {
+      "name": "Doors open",
+      "date": "2027-03-01",
+      "tasks": [
+       "order-page"
+      ]
+     }
+    ]
+   }
+  },
+  "tasks/order-page": {
+   "no": 1,
+   "createdAt": "2026-12-23T23:55:14.593Z",
+   "updatedAt": "2026-12-23T23:55:15.378Z",
+   "section": "Now",
+   "sectionOrder": 1,
+   "order": 1,
+   "status": "todo",
+   "title": "Build the order page",
+   "priority": "urgent",
+   "note": "The shop opens in spring and customers order bread online. Known so far: one oven, two bakers, and forty loaves a day at most.",
+   "kind": "task",
+   "effort": "low",
+   "outOfScope": "Paying online with a card",
+   "acceptance": [
+    "A visitor can order two loaves",
+    "An empty order is refused"
+   ],
+   "verify": "node --test",
+   "files": [
+    "order.html"
+   ],
+   "subtasks": [
+    {
+     "title": "Form",
+     "status": "done"
+    },
+    {
+     "title": "Sum",
+     "status": "todo"
+    }
+   ],
+   "claim": null,
+   "startedAt": "2026-12-23T23:55:15.256Z",
+   "log": [
+    {
+     "at": "2026-12-23T23:55:15.256Z",
+     "by": "ada",
+     "text": "claimed",
+     "start": true
+    },
+    {
+     "at": "2026-12-23T23:55:15.315Z",
+     "by": "ada",
+     "text": "The form is there, the sum is next"
+    },
+    {
+     "at": "2026-12-23T23:55:15.378Z",
+     "by": "ada",
+     "text": "released: The form works; add the sum next."
+    }
+   ],
+   "attempts": [
+    {
+     "by": "ada",
+     "from": "2026-12-23T23:55:15.256Z",
+     "to": "2026-12-23T23:55:15.378Z",
+     "effort": "low",
+     "outcome": "partial",
+     "why": "The form works; add the sum next."
+    }
+   ],
+   "comments": [
+    {
+     "text": "Please make the button larger",
+     "at": "2026-12-01T10:00:00.000Z",
+     "by": "owner"
+    }
+   ]
+  },
+  "tasks/prices": {
+   "no": 2,
+   "createdAt": "2026-12-23T23:55:14.661Z",
+   "updatedAt": "2026-12-23T23:55:15.055Z",
+   "section": "Now",
+   "sectionOrder": 1,
+   "order": 2,
+   "status": "done",
+   "title": "Write the prices",
+   "priority": "normal",
+   "note": "The shop opens in spring and customers order bread online. Known so far: one oven, two bakers, and forty loaves a day at most.",
+   "kind": "task",
+   "effort": "low",
+   "outOfScope": "Paying online with a card",
+   "acceptance": [
+    "Every loaf has a price",
+    "Prices are in one file"
+   ],
+   "verify": "node prices.test.mjs",
+   "files": [
+    "prices.json"
+   ],
+   "claim": null,
+   "startedAt": "2026-12-23T23:55:14.946Z",
+   "log": [
+    {
+     "at": "2026-12-23T23:55:14.946Z",
+     "by": "ada",
+     "text": "claimed",
+     "start": true
+    },
+    {
+     "at": "2026-12-23T23:55:15.003Z",
+     "by": "ada",
+     "text": "Found all twelve prices in the old menu"
+    },
+    {
+     "at": "2026-12-23T23:55:15.055Z",
+     "by": "ada",
+     "text": "done: Ran node prices.test.mjs: 12 pass, 0 fail, exit code 0; every loaf in the menu has a price."
+    }
+   ],
+   "attempts": [
+    {
+     "by": "ada",
+     "from": "2026-12-23T23:55:14.946Z",
+     "to": "2026-12-23T23:55:15.055Z",
+     "effort": "low",
+     "outcome": "right",
+     "why": ""
+    }
+   ],
+   "doneAt": "2026-12-23T23:55:15.055Z",
+   "evidence": "Ran node prices.test.mjs: 12 pass, 0 fail, exit code 0; every loaf in the menu has a price.",
+   "doNext": false,
+   "doneBy": "ada"
+  },
+  "tasks/photos": {
+   "no": 3,
+   "createdAt": "2026-12-23T23:55:14.723Z",
+   "updatedAt": "2026-12-23T23:55:14.723Z",
+   "section": "Next",
+   "sectionOrder": 2,
+   "order": 1,
+   "status": "todo",
+   "title": "Photograph the loaves",
+   "priority": "soon",
+   "note": "The shop opens in spring and customers order bread online. Known so far: one oven, two bakers, and forty loaves a day at most.",
+   "kind": "task",
+   "effort": "low",
+   "outOfScope": "Paying online with a card",
+   "acceptance": [
+    "Six photos are there",
+    "Each is under 200 KB"
+   ],
+   "verify": "look at the folder",
+   "files": [
+    "photos/"
+   ],
+   "blockedBy": [
+    "prices"
+   ]
+  },
+  "tasks/oven": {
+   "no": 4,
+   "createdAt": "2026-12-23T23:55:14.800Z",
+   "updatedAt": "2026-12-01T10:00:00.000Z",
+   "section": "Next",
+   "sectionOrder": 2,
+   "order": 2,
+   "status": "todo",
+   "title": "Choose the oven",
+   "priority": "normal",
+   "note": "The shop opens in spring and customers order bread online. Known so far: one oven, two bakers, and forty loaves a day at most.",
+   "kind": "task",
+   "effort": "low",
+   "outOfScope": "Paying online with a card",
+   "acceptance": [
+    "One oven is chosen",
+    "Its price is written down"
+   ],
+   "verify": "read the note",
+   "files": [
+    "oven.md"
+   ],
+   "claim": null,
+   "startedAt": "2026-12-23T23:55:15.118Z",
+   "log": [
+    {
+     "at": "2026-12-23T23:55:15.118Z",
+     "by": "bo",
+     "text": "claimed",
+     "start": true
+    },
+    {
+     "at": "2026-12-23T23:55:15.192Z",
+     "by": "bo",
+     "text": "asked: Gas or electric?"
+    }
+   ],
+   "decision": {
+    "question": "Gas or electric?",
+    "options": [
+     "Gas",
+     "Electric"
+    ],
+    "recommended": "Electric",
+    "why": "The shop has no gas pipe",
+    "from": "bo",
+    "askedAt": "2026-12-23T23:55:15.192Z",
+    "answer": "Electric",
+    "answeredAt": "2026-12-01T10:00:00.000Z",
+    "handled": false,
+    "blocking": true
+   },
+   "attempts": [
+    {
+     "by": "bo",
+     "from": "2026-12-23T23:55:15.118Z",
+     "to": "2026-12-23T23:55:15.192Z",
+     "effort": "low",
+     "outcome": "asked",
+     "why": "Gas or electric?"
+    }
+   ]
+  },
+  "tasks/newsletter": {
+   "no": 5,
+   "createdAt": "2026-12-23T23:55:14.878Z",
+   "updatedAt": "2026-12-23T23:55:14.878Z",
+   "section": "Later",
+   "sectionOrder": 3,
+   "order": 1,
+   "status": "dropped",
+   "title": "Send a newsletter",
+   "priority": "later",
+   "note": "The shop opens in spring and customers order bread online. Known so far: one oven, two bakers, and forty loaves a day at most.",
+   "kind": "task",
+   "effort": "low",
+   "outOfScope": "Paying online with a card",
+   "acceptance": [
+    "The letter is written in full",
+    "Two people have read it through"
+   ],
+   "verify": "read the letter aloud",
+   "files": [
+    "news.md"
+   ],
+   "statusBefore": "todo",
+   "ownerAction": {
+    "what": "dropped",
+    "at": "2026-12-01T10:00:00.000Z",
+    "seen": false
+   }
+  },
+  "tasks/own-1": {
+   "title": "Bread for the dog next door",
+   "status": "todo",
+   "section": "Inbox",
+   "sectionOrder": -1,
+   "order": 1,
+   "no": 6,
+   "source": "owner",
+   "triaged": false,
+   "createdAt": "2026-12-01T10:00:00.000Z",
+   "updatedAt": "2026-12-01T10:00:00.000Z",
+   "kind": "task",
+   "priority": "normal"
+  }
+ },
+ "lastNo": 6
+}

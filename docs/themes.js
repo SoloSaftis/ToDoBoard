@@ -2,7 +2,7 @@
 globalThis.boardColours = (() => {
   const names = "bg side card line fg muted on on-bg act on-act warn bad".split(" ");
   const themes = {
-    green: ['Smia green', '#f7f7f2 #eff1eb #fffefa #d8dfd6 #1d302a #56655e #076647 #dcefe4 #096b49 #ffffff #9a4a00 #b3263a', '#17211e #1c2622 #202c28 #394c42 #f5f5e9 #b4c3bb #85e3b4 #234c3b #096b49 #ffffff #ffb45c #ff8593'],
+    green: ['Forest', '#f7f7f2 #eff1eb #fffefa #d8dfd6 #1d302a #56655e #076647 #dcefe4 #096b49 #ffffff #9a4a00 #b3263a', '#17211e #1c2622 #202c28 #394c42 #f5f5e9 #b4c3bb #85e3b4 #234c3b #096b49 #ffffff #ffb45c #ff8593'],
     fjord: ['Fjord', '#edf3fa #dfe9f5 #ffffff #c4d4e7 #10243c #4a5f7a #0a559f #cfe3fa #0b5cad #ffffff #8a4700 #b01f3a', '#0c1729 #101e35 #172943 #2d4668 #e9f2fd #a3b8d4 #7fc4ff #1c4068 #7fc4ff #06203a #ffbd66 #ff8f9c'],
     violet: ['Violet', '#f5f1fc #eae2f8 #fffdff #d6c8ec #2b1c46 #655681 #6930c3 #e4d6fb #6930c3 #ffffff #8c4600 #b01c42', '#18101f #20162a #2b1f38 #4a3860 #f5edfd #bfaed4 #cfabff #48306b #b98af8 #1d0b33 #ffbf70 #ff8c98'],
     forge: ['Forge', '#fbf2e3 #f3e4cc #fffaf0 #dfc8a4 #35210f #6b543b #963f00 #fadcb6 #a84700 #ffffff #6d5300 #b0162c', '#19110d #221813 #2e211a #553f30 #fdf0de #ceb59c #ffa24a #55331a #ff9a3d #2b1200 #f5d94f #ff8b84'],

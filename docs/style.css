@@ -113,6 +113,7 @@ main > section.wrap:not(.hero) { padding-top: clamp(4.222rem, 9vw, 7.333rem); }
 .head h2 { grid-row: 1 / 3; }
 .shot { display: block; }
 #real img { aspect-ratio: 1860 / 1389; object-fit: cover; object-position: top; } /* ends between two rows */
+#film video { display: block; width: 100%; height: auto; aspect-ratio: 1280 / 800; border: 1px solid var(--line); border-radius: .778rem; background: var(--card); } #film details { margin-top: .889rem; } #film details p { margin-top: .556rem; max-width: 46em; }
 #flow .shot img { aspect-ratio: 1860 / 655; object-fit: cover; object-position: bottom; } /* without the toolbar */
 .proof .head { margin-bottom: 1.444rem; }
 .talk { list-style: none; border-top: 2px solid var(--fg); }

@@ -1,25 +1,40 @@
 // The owner's settings, one small file next to their context: ~/.config/smia/settings.json. Every
 // option has a default here, so a missing or damaged file changes nothing.
+import './home.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { withLock } from './lock.mjs';
 
 export const smiaFolder = () => process.env.TODO_SMIA || path.join(process.env.XDG_CONFIG_HOME || (process.platform === 'win32' && process.env.APPDATA) || path.join(os.homedir(), '.config'), 'smia');
 const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/[\]-]{0,80}$/;
 const flag = (v) => typeof v === 'boolean', whole = (min, max) => (v) => Number.isInteger(v) && v >= min && v <= max, one = (...list) => (v) => list.includes(v);
 const model = (v) => v === '' || (typeof v === 'string' && MODEL.test(v));
 /// name: [default, is this value fine?]
+const place = (v) => v === '' || (typeof v === 'string' && path.isAbsolute(v));
 const OPTIONS = {
+  mcpHttp: [false, flag],
+  mcpModels: [false, flag],   // AI apps may download, remove and connect models (never without the owner's switch)
+  mcpPort: [47790, whole(1024, 65535)],
+  mcpProject: ['', v => typeof v === 'string' && /^[a-zA-Z0-9_-]{0,100}$/.test(v)],
+  mcpPassword: ['', v => typeof v === 'string' && /^[!-~]{0,256}$/.test(v)],
   tries: [3, whole(1, 10)], // failed tries before the owner is asked
   minutes: [25, whole(5, 120)], // for one background task
   review: [true, flag], // a second agent checks background work
   workerModel: ['', model], // empty: what Codex itself is set to
   autoTools: [true, flag], // checked, safe tools without asking
+  getLine: ['newest', one('newest', 'lts')], // which version "Get" takes when there are two
+  agentsPush: [false, flag], // agents may send branches and pull requests to GitHub
   engineHints: [true, flag], // tell agents which programs are here
-  chatEngine: ['claude', one('claude', 'codex', 'local')],
+  chatEngine: ['claude', one('claude', 'codex', 'local', 'grok', 'gemini', 'server')],
   chatMode: ['look', one('look', 'work')],
   chatEffort: ['', one('', 'low', 'medium', 'high')],
-  projectsFolder: ['', (v) => v === '' || (typeof v === 'string' && path.isAbsolute(v))], // where new projects go
+  boxMemory: [2, one(1, 2, 4, 8, 16)], // GB, for the container of one helper
+  boxCpus: [2, one(1, 2, 4, 8)],
+  ghidraMemory: [0, (v) => Number.isInteger(v) && v >= 0 && v <= 1024], // GB; 0 is half of the computer's
+  ghidraFolder: ['', place], // empty: found by itself
+  ghidraJava: ['', place],
+  projectsFolder: ['', place], // where new projects go
   claudeModel: ['', model],
   codexModel: ['', model],
 };
@@ -32,10 +47,16 @@ export function settings() {
   if (held && file === seen && time === at) return held;
   let raw = {}; if (time) try { raw = JSON.parse(fs.readFileSync(file, 'utf8')) ?? {}; } catch { /* damaged: defaults */ }
   const paths = Object.fromEntries(Object.entries(raw.paths ?? {}).filter(([k, v]) => ENGINE.test(k) && typeof v === 'string' && path.isAbsolute(v)));
+  // Invalid connection settings must never silently start a passwordless listener.
+  if (['mcpPassword', 'mcpProject', 'mcpPort'].some(k => Object.hasOwn(raw, k) && !OPTIONS[k][1](raw[k]))) raw.mcpHttp = false;
   seen = file; at = time;
   return held = { ...Object.fromEntries(Object.entries(OPTIONS).map(([k, [value, fine]]) => [k, fine(raw[k]) ? raw[k] : value])), paths };
 }
 export function changeSettings(change) {
+  // Two servers can run: read again and save while nobody else does.
+  fs.mkdirSync(smiaFolder(), { recursive: true, mode: 0o700 }); return withLock(path.join(smiaFolder(), 'settings.json'), () => { held = null; return changed(change); });
+}
+function changed(change) {
   const next = structuredClone(settings()), file = path.join(smiaFolder(), 'settings.json');
   // A damaged file is kept beside the new one instead of being lost.
   try { JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { if (!e.code) fs.renameSync(file, `${file}.damaged`); }
@@ -48,7 +69,10 @@ export function changeSettings(change) {
         next.paths[id] = p;
       }
     } else if (!Object.hasOwn(OPTIONS, k) || !OPTIONS[k][1](v)) throw new Error(`That is not a possible value for ${k}`);
-    else { if (k === 'projectsFolder' && v && !isFolder(v)) throw new Error('There is no such folder. Give its full path'); next[k] = v; }
+    else { if (k === 'projectsFolder' && v && !isFolder(v)) throw new Error('There is no such folder. Give its full path');
+      if (k === 'ghidraFolder' && v && !(fs.existsSync(path.join(v, 'ghidraRun')) && fs.existsSync(path.join(v, 'support')))) throw new Error('That folder does not hold Ghidra. Choose the one with "ghidraRun" in it');
+      if (k === 'ghidraJava' && v && !['', 'bin'].some((d) => ['java', 'java.exe'].some((n) => fs.statSync(path.join(v, d, n), { throwIfNoEntry: false })?.isFile())) && !(/^java(\.exe)?$/.test(path.basename(v)) && fs.existsSync(v))) throw new Error('There is no Java at that place. Give its folder');
+      next[k] = v; }
   }
   writeJson(path.join(smiaFolder(), 'settings.json'), next); held = null;
   return settings();
@@ -66,6 +90,23 @@ export function programEnv() {
   for (const k of Object.keys(env)) if (/^(CLAUDECODE$|CLAUDE_CODE_(SESSION|ENTRYPOINT|SSE_PORT|CHILD|AGENT|TASK|PARENT|REMOTE|MESSAGING)|CLAUDE_AGENT|CLAUDE_EFFORT|CODEX_SANDBOX|CODEX_THREAD|TODO_AI_|TODO_CODEX_)/.test(k)) delete env[k];
   return env;
 }
+// What a window program needs: where its files are, the desktop it shows itself on, words, looks, graphics, sound, and how letters are written.
+// Each by its whole name: a pattern such as XDG_* would let a secret through that happens to be called that.
+const WINDOW = new RegExp(`^(${['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'TZ', 'LANG', 'LANGUAGE', 'LC_(ALL|ADDRESS|COLLATE|CTYPE|IDENTIFICATION|MEASUREMENT|MESSAGES|MONETARY|NAME|NUMERIC|PAPER|TELEPHONE|TIME)', 'DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_(SESSION_(TYPE|DESKTOP|CLASS|ID)|CURRENT_DESKTOP|RUNTIME_DIR|MENU_PREFIX|SEAT|VTNR|(CONFIG|DATA|CACHE|STATE)_HOME|(CONFIG|DATA)_DIRS)', 'DESKTOP_SESSION', 'KDE_FULL_SESSION', 'KDE_SESSION_VERSION', 'FLATPAK_USER_DIR',
+  'GTK_THEME', 'GTK2?_RC_FILES', 'GTK_IM_MODULE', 'GDK_(SCALE|DPI_SCALE|BACKEND)', 'QT_QPA_PLATFORM(THEME)?', 'QT_STYLE_OVERRIDE', 'QT_(AUTO_SCREEN_SCALE_FACTOR|SCALE_FACTOR|ENABLE_HIGHDPI_SCALING|FONT_DPI)', 'QT_IM_MODULES?', 'SDL_IM_MODULE', 'XMODIFIERS', 'XCURSOR_(THEME|SIZE|PATH)', 'DRI_PRIME', '__GLX_VENDOR_LIBRARY_NAME', '__NV_PRIME_RENDER_OFFLOAD', '__VK_LAYER_NV_OPTIMUS', '__EGL_VENDOR_LIBRARY_FILENAMES', 'LIBGL_(ALWAYS_SOFTWARE|DRIVERS_PATH)', 'MESA_LOADER_DRIVER_OVERRIDE', 'VK_(DRIVER_FILES|ICD_FILENAMES)', 'GBM_BACKEND',
+  'PULSE_SERVER', 'PIPEWIRE_(REMOTE|RUNTIME_DIR)', 'SDL_(AUDIO|VIDEO)DRIVER', 'XKB_DEFAULT_(LAYOUT|MODEL|VARIANT|OPTIONS)',
+  // Windows, where a program does not even start without some of these
+  'SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'COMSPEC', 'PATHEXT', 'TEMP', 'TMP', 'USERPROFILE', 'USERNAME', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA', 'PROGRAMDATA', 'ALLUSERSPROFILE', 'PUBLIC', 'PROGRAMFILES(\\(X86\\))?', 'PROGRAMW6432', 'COMMONPROGRAMFILES(\\(X86\\))?', 'PROCESSOR_ARCHITECTURE', 'NUMBER_OF_PROCESSORS'].join('|')})$`, process.platform === 'win32' ? 'i' : '');
+/// The environment for an app with a window. Nothing else goes along: Smia may have been started with keys that pay for an AI.
+export const windowEnv = () => Object.fromEntries(Object.entries(programEnv()).filter(([k]) => WINDOW.test(k)));
+/// The environment for a program that runs code from a project or a download (an engine, an editor, a game): the same, and where the
+/// building tools lie. Keys, tokens, proxies with a password and Smia's own settings stay here.
+const FOR_ENGINES = new Set(['TERM', 'JAVA_HOME', 'DOTNET_ROOT', 'ANDROID_HOME', 'ANDROID_SDK_ROOT', 'CARGO_HOME', 'RUSTUP_HOME', 'OS']);
+export const engineEnv = () => Object.fromEntries(Object.entries(programEnv()).filter(([k]) => WINDOW.test(k) || FOR_ENGINES.has(k)));
+/// For Rust's installer and pip, which fetch by themselves: also the way out to the internet, and whose certificates count. A
+/// proxy's address can hold a password, so engines and games never get this.
+const FETCHING = /^((HTTPS?|ALL|NO)_PROXY|(https?|all|no)_proxy|SSL_CERT_(FILE|DIR)|(REQUESTS|CURL)_CA_BUNDLE|PIP_CERT)$/;
+export const fetchEnv = () => ({ ...engineEnv(), ...Object.fromEntries(Object.entries(process.env).filter(([k]) => FETCHING.test(k))) });
 export const programOf = (id, name = id) => settings().paths[id] ?? name;
 /// Windows only: a program installed with npm is a small .cmd file, which cannot be started without a
 /// shell. This gives what it starts, as [program, ...first arguments].

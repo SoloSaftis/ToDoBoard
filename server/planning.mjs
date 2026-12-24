@@ -20,10 +20,15 @@ export function today(at) {
   return [date.getFullYear(), String(date.getMonth()+1).padStart(2,'0'), String(date.getDate()).padStart(2,'0')].join('-');
 }
 
+/// The fields that take one of a few words, and the words.
+export const FIXED = { priority: ['urgent', 'soon', 'normal', 'later'], kind: ['task', 'bug', 'question'], pace: ['relaxed', 'normal', 'fast'], effort: ['auto', 'low', 'medium', 'high'] };
+export const wordsFor = (key) => `${FIXED[key].slice(0, -1).join(', ')} or ${FIXED[key].at(-1)}`;
+/// The fields of a task that hold a word nobody knows, as a hand-edited or older file may.
+export const unknownWords = (row) => Object.keys(FIXED).filter((k) => row[k] !== undefined && row[k] !== null && row[k] !== '' && !FIXED[k].includes(row[k]));
+
 export function checkPlan(patch) {
   if (Object.hasOwn(patch, 'deadline') && patch.deadline !== '' && !validDate(patch.deadline)) throw new Error('Use a valid YYYY-MM-DD deadline or clear it.');
-  if (Object.hasOwn(patch, 'pace') && !['relaxed','normal','fast'].includes(patch.pace)) throw new Error('Invalid pace.');
-  if (Object.hasOwn(patch, 'effort') && !['auto','low','medium','high'].includes(patch.effort)) throw new Error('Invalid effort.');
+  for (const k of Object.keys(FIXED)) if (Object.hasOwn(patch, k) && !FIXED[k].includes(patch[k]) && !(patch[k] === null && ['priority', 'kind'].includes(k))) throw new Error(`${k} is ${wordsFor(k)}`);
 }
 
 // Releases are local calendar plans. Keep the owner's wall time intact.

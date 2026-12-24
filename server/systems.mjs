@@ -12,7 +12,7 @@
 // Writes for one system go through `lens` (in this process) or `$system` (in a write body).
 import os from 'node:os';
 
-export const SYSTEM_KEYS = ['status', 'claim', 'startedAt', 'doneAt', 'doneBy', 'evidence', 'prUrl', 'pr', 'stopped', 'statusBefore', 'startRequested', 'attempts'];
+export const SYSTEM_KEYS = ['status', 'claim', 'startedAt', 'doneAt', 'doneBy', 'evidence', 'prUrl', 'pr', 'stopped', 'statusBefore', 'startRequested', 'attempts', 'worked', 'review', 'handedBack', 'look'];
 const STATES = new Set(['todo', 'in_progress', 'waiting', 'done', 'dropped']);
 const NAME = /^[A-Za-z0-9][A-Za-z0-9 +_-]{0,29}$/; // no ".": names are used in dotted paths
 export const MAX_SYSTEMS = 8;
@@ -104,6 +104,7 @@ export function projectRow(row, system) {
   }
   out.status = STATES.has(own.status) ? own.status : 'todo';
   out.claim = own.claim ?? null;
+  if (row.worked?.length) out.worked = [...row.worked, ...(own.worked ?? [])]; // on a system that was taken off, or before there were any
   return out;
 }
 

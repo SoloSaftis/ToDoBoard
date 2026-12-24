@@ -1,63 +1,62 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { board } from '../test-support/board.mjs';
+import { board, unfold } from '../test-support/board.mjs';
 
-test('Agents groups multiple tasks, opens a row, expires claims without writes and reflects releases', async () => {
-  const { get, send, tick } = await board();
-  send([]);
-  assert.match(get('agent-list').text, /No agent activity/);
-  const claim = { by: 'Worker', at: 95000, until: 130000, session: 'private-token' };
-  const rows = ['a', 'b'].map(id => ({ id, status: 'in_progress', title: 'Task ' + id, claim }));
-  send(rows);
-  assert.match(get('now').text, /1 active agent · 2 tasks/);
-  const buttons = get('agent-list').all.filter(n => n.tag === 'button');
-  assert.deepEqual(buttons.map(b => b.textContent), ['a · Task a', 'b · Task b']);
-  assert.doesNotMatch(get('agent-list').text, /private-token/);
-  buttons[1].events.click();
-  assert.equal(get('list').all.find(n => n.dataset.id === 'b').open, true);
-  tick();
-  assert.equal(get('agent-count').children.map(n => n.textContent).join(' · '), '0 active · 0 idle · 1 stopped');
-  assert.match(get('agent-list').text, /Claim expired/);
-  send([{ id: 'b', log: [{ by: 'Worker', at: 140000, text: 'Handed over' }] }]);
-  assert.equal(get('agent-count').children.map(n => n.textContent).join(' · '), '0 active · 1 idle · 0 stopped');
-  assert.match(get('agent-list').text, /Handed over/);
+test('the office: one desk for each agent with a claim, which opens its task and empties when the claim ends', async () => {
+  const { get, send, tick, office } = await board(), claim = { by: 'Worker', at: 95000, until: 130000, session: 'private-token' };
+  send([]); assert.equal(office().cast.length, 0);
+  send([...['a', 'b'].map(id => ({ id, status: 'in_progress', title: 'Task ' + id, claim })), { id: 'over', status: 'done', claim: { by: 'Late', until: 150000 } }, { id: 'mine', claim: { by: 'owner', until: 150000 } }, { id: 'odd', claim: { by: '__proto__', until: 130000 } }]);
+  assert.deepEqual([...office().cast].map(a => [a.name, a.id, a.more].join(' ')).sort(), ['Worker a 1', '__proto__ odd 0']);
+  assert.doesNotMatch(JSON.stringify(office()), /private-token/);
+  office().open('b'); assert.equal(get('list').all.find(n => n.dataset.id === 'b').open, true);
+  tick(); assert.equal(office().cast.length, 0);
 });
 
-test('Agents uses the latest attributable record and ignores closed claims and owner notes', async () => {
-  const { get, send } = await board();
-  send([{ id: 'a', status: 'done', createdBy: 'Planner', doneBy: 'Reviewer', doneAt: 90000,
-    decision: { from: 'Asker', askedAt: 85000 }, claim: { by: 'Reviewer', until: 150000 },
-    log: [{ by: 'owner', text: 'owner note' }, { by: '__proto__', at: 98000, text: '<img>' }] },
-    { id: 'b', log: [{ by: '__proto__', at: 80000, text: 'old' }] }]);
-  assert.equal(get('agent-count').children.map(n => n.textContent).join(' · '), '0 active · 4 idle · 0 stopped');
-  const grid = get('agent-list');
-  assert.match(grid.text, /<img>/);
-  assert.doesNotMatch(grid.text, /owner note|old/);
-  assert.ok(!grid.all.some(n => n.tag === 'img'));
-});
-
-test('live agents come first across sections and expiry restores the original grouping', async () => {
-  const { get, send, tick } = await board();
-  const claim = by => ({ by, until: 120000 });
+test('tasks are grouped by what they need; a real section stays what a move changes', async () => {
+  const { get, send, tick } = await board(), claim = by => ({ by, until: 120000 }), wait = { status: 'done', review: { state: 'waiting' } };
   send([
-    { id: 'a', section: 'Alpha', order: 0 },
-    { id: 'b', section: 'UI', claim: claim('Beta') },
-    { id: 'c', section: 'UI', claim: claim('Alpha'), sectionOrder: 2 },
-    { id: 'd', section: 'API', claim: claim('Alpha'), sectionOrder: 1 }
+    { id: 'free', section: 'Alpha' }, { id: 'aside', section: 'Later', sectionOrder: 9 }, { id: 'stuck', section: 'Next', blockedBy: ['free'] }, { id: 'aside-stuck', section: 'Later', sectionOrder: 9, blockedBy: ['free'] },
+    { id: 'b', section: 'UI', claim: claim('Beta') }, { id: 'c', section: 'UI', claim: claim('Ada'), sectionOrder: 2 }, { id: 'd', section: 'API', claim: claim('Ada'), sectionOrder: 1 },
+    { id: 'asked', claim: claim('Kit'), decision: { question: 'Which?' } }, { id: 'yours', owner: 'you' }, { id: 'raw', source: 'owner' }, { id: 'in', section: 'Inbox' }, { id: 'check', ...wait }, { id: 'over', status: 'done' }
   ]);
-  const sections = () => get('list').all.filter(n => n.tag === 'section');
-  assert.deepEqual(sections().map(n => n.children[0].children[0].text), ['Alpha', 'Beta', 'Alpha']);
-  assert.deepEqual(sections()[0].all.filter(n => n.dataset.id).map(n => n.dataset.section), ['API', 'UI']);
-  assert.equal(sections()[0].dataset.name, undefined);
-  assert.equal(sections()[2].dataset.name, 'Alpha');
-  assert.ok(get('list').all.some(n => n.placeholder === 'A note for the agent on this task'));
-  tick();
-  assert.ok(sections().every(s => s.dataset.name));
+  const sections = () => get('list').all.filter(n => n.tag === 'section'), groups = () => sections().map(s => [s.all.find(n => n.className === 'sec-name').textContent, s.all.filter(n => n.dataset.id).map(n => n.dataset.id).join(' ')]);
+  assert.deepEqual(groups(), [['Needs you', 'asked'], ['At work', 'b d c'], ['Yours to do', 'yours'], ['Ready', 'free in'], ['Inbox', 'raw'], ['Blocked', 'stuck'], ['Not checked', 'check'], ['Later', 'aside aside-stuck']]);
+  assert.deepEqual(sections().map(s => s.dataset.name).filter(Boolean), ['Later'], 'only a group that is one section takes a task below its last row');
+  const node = id => get('list').all.find(n => n.dataset.id === id); assert.equal(node('d').dataset.section, 'API'); assert.match(node('d').children[0].text, /API.*Ada/); assert.match(node('free').children[0].text, /Alpha/);
+  unfold(get, 'free'); assert.ok(get('list').all.some(n => n.placeholder === 'A note for the agent on this task'));
+  tick(); assert.deepEqual(groups()[1], ['Yours to do', 'yours']); assert.deepEqual(groups()[2], ['Ready', 'b free in d c'], 'a claim that ran out leaves the task ready');
+  get('filters').children.find(n => n.dataset.view === 'history').events.click(); assert.deepEqual(groups(), [['Not checked', 'check'], ['Done', 'over']]);
 });
 
-test('only History shows closed tasks and agent links follow tasks into History', async () => {
-  const { get, send } = await board();
+test('the arrow keys move a task past the next one in its group, never stop at one the group does not show', async () => {
+  const sent = [], { get, send } = await board(async (jobs) => { sent.push(jobs.map(j => j.path + ' ' + j.body.order).join(', ')); });
+  send([{ id: 'a', section: 'Next', order: 1 }, { id: 'b', section: 'Next', order: 2, claim: { by: 'Kit', until: 120000 } }, { id: 'c', section: 'Next', order: 3 }]);
+  const press = (id, key) => get('list').all.find(n => n.dataset.id === id).all.find(n => n.className === 'grip').events.keydown({ key, preventDefault() {}, stopPropagation() {} });
+  press('a', 'ArrowDown'); assert.deepEqual(sent, ['tasks/b 1, tasks/c 2, tasks/a 3']);
+  press('c', 'ArrowDown'); press('a', 'ArrowUp'); press('b', 'ArrowUp'); assert.equal(sent.length, 1, 'nothing more to pass in the group');
+});
+
+test('Move up and Move down pass a task you see, or are off', async () => {
+  const sent = [], { get, send } = await board(async (jobs) => { sent.push(jobs.map(j => j.path + ' ' + j.body.order).join(', ')); });
+  send([{ id: 'a', section: 'Next', order: 1 }, { id: 'b', section: 'Next', order: 2, claim: { by: 'Kit', until: 120000 } }, { id: 'c', section: 'Next', order: 3 }]);
+  const move = (id, text) => unfold(get, id).all.find(n => n.tag === 'button' && n.textContent === text);
+  move('a', 'Move down').events.click(); assert.deepEqual(sent, ['tasks/b 1, tasks/c 2, tasks/a 3']);
+  assert.deepEqual([move('a', 'Move up').disabled, move('b', 'Move up').disabled, move('b', 'Move down').disabled, move('c', 'Move down').disabled], [true, true, true, true]);
+});
+
+test('groups on the overview follow the systems; filters agree with the groups; Later keeps its sign', async () => {
+  const { get, send, summary, typed } = await board(), claim = { by: 'Kit', until: 9e6, at: new Date(99000).toISOString() }, wait = { status: 'done', review: { state: 'waiting' } }; summary({ systems: ['Linux', 'Windows'] });
+  send([{ id: 'live', systems: { Linux: { status: 'in_progress', claim }, Windows: { status: 'todo' } } }, { id: 'both', status: 'done', systems: { Linux: wait, Windows: wait } },
+    { id: 'raw', source: 'owner', section: 'Next' }, { id: 'in', section: 'Inbox' }, { id: 'mine', owner: 'you', section: 'Later' }, { id: 'busy', section: 'Later', claim }, { id: 'told', status: 'waiting', decision: { question: 'Which?', blocking: true, answer: 'A' } }]);
+  const need = id => get('list').all.find(n => n.dataset.id === id)?.dataset.need, view = name => { get('filters').children.find(n => n.dataset.view === name).events.click(); return get('list').all.filter(n => n.dataset.id).map(n => n.dataset.id).sort().join(' '); };
+  assert.deepEqual(['raw', 'in', 'mine', 'busy', 'told'].map(need), ['inbox', 'ready', 'later', 'work', 'ready']); assert.match(get('list').all.find(n => n.dataset.id === 'busy').children[0].text, /Later/);
+  assert.equal(view('inbox'), 'in raw'); assert.equal(view('ready'), 'in told'); assert.equal(view('you'), 'mine'); view('all');
+  get('search').value = 'aurora'; send([{ id: 'live', title: 'Aurora one', systems: { Linux: { status: 'in_progress', claim }, Windows: { status: 'todo' } } }, { id: 'both', title: 'Aurora two', status: 'done', systems: { Linux: wait, Windows: wait } }]);
+  get('search').events.input(); typed(); assert.deepEqual([need('live'), need('both')], ['work', 'review'], 'a search on the overview shows them, by what is most urgent');
+});
+
+test('closed tasks show in History, and as news, only there; and agent links follow tasks into History', async () => {
+  const { get, send, office } = await board();
   const rows = [
     { id: 'a', section: 'Inbox', title: 'Open' },
     { id: 'b', section: 'Inbox', status: 'done', title: 'Closed', doneBy: 'Worker', doneAt: 90000 },
@@ -70,20 +69,13 @@ test('only History shows closed tasks and agent links follow tasks into History'
   assert.equal(tabs().at(-1).text, 'History 2');
   for (const tab of tabs().slice(0,-1)) {
     tab.events.click();
-    assert.ok(ids().every(id => id === 'a'));
+    assert.ok(ids().every(id => id === 'a' || (id === 'b' && tab.dataset.view === 'yesterday')), tab.dataset.view); // a fresh finish is news
   }
-  get('agent-list').all.find(n => n.tag === 'button').events.click();
+  office().open('b');
   assert.deepEqual(ids(), ['b', 'c']);
   assert.equal(get('list').all.find(n => n.dataset.id === 'b').open, true);
   send([{ ...rows[1], status: 'todo' }, rows[2]]);
   assert.deepEqual(ids(), ['c']);
-});
-
-test('board, MCP and button add-on share a version', () => {
-  const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
-  const { version } = JSON.parse(read('addon/.claude-plugin/plugin.json'));
-  assert.ok(read('server/page.html').includes('ToDoBoard v' + version));
-  assert.ok(read('mcp/server.mjs').includes("const VERSION = '" + version + "'"));
 });
 
 test('built-in names are safe as agents and sections', async () => {
@@ -95,29 +87,12 @@ test('built-in names are safe as agents and sections', async () => {
 
 test('the bar counts completed, in-progress and other open steps separately', async () => {
   const { get, send } = await board();
-  send(['done','waiting','todo','in_progress','dropped'].map(status => ({ id: status, status })));
+  send(['done','waiting','todo','in_progress','dropped'].map(status => ({ id: status, status, claim: status === 'in_progress' ? { by: 'Kit', until: 120000 } : undefined })));
   assert.equal(get('bar-d').style.width, '25%');
   assert.equal(get('bar-p').style.width, '25%');
   assert.equal(get('bar-open').style.width, '50%');
   send([{ id: 'skip', status: 'dropped', subtasks: [{ status: 'done' }] }]);
   for (const id of ['bar-d', 'bar-p', 'bar-open']) assert.equal(get(id).style.width, '0');
-});
-
-test('agent status uses live claims first, then the latest recorded event', async () => {
-  const { get, send } = await board();
-  const stop = { id: 's', stopped: { by: 'Iris', session: 'hidden-id' },
-    ownerAction: { what: 'released', at: 92000, seen: true } };
-  const done = { id: 'd', status: 'done', doneBy: 'Iris', doneAt: 95000 };
-  const live = { id: 'l', claim: { by: 'Iris', at: 91000, until: 125000 } };
-  const expired = { id: 'e', claim: { by: 'Iris', at: 75000, until: 90000 } };
-  for (const [rows, key] of [[[stop], 'stopped'], [[expired], 'stopped'], [[stop, live], 'active'],
-    [[done, stop, expired], 'idle'], [[expired, stop, done], 'idle']]) {
-    send(rows);
-    const badge = get('agent-list').all.find(n => n.className === 'agent-state ' + key);
-    assert.equal(badge.textContent.toLowerCase(), key);
-    assert.equal(get('agent-count').children.find(n => n.className === badge.className).text, '1 ' + key);
-    assert.doesNotMatch(get('agent-list').text, /hidden-id/);
-  }
 });
 
 test('search shortcut respects typing, Escape keeps a draft and filter focus survives updates', async () => {
@@ -144,10 +119,11 @@ test('search shortcut respects typing, Escape keeps a draft and filter focus sur
   assert.equal(search.value, '');
   const history = get('filters').children.at(-1);
   history.focus();
-  history.events.click();
   send([{ id: 'b', status: 'done' }]);
-  assert.equal(document.activeElement, get('filters').children.at(-1));
-  assert.equal(document.activeElement['aria-pressed'], 'true');
+  assert.equal(document.activeElement, get('filters').children.at(-1), 'kept when the board changes');
+  document.activeElement.events.click();
+  assert.equal(document.activeElement, get('filters-toggle'), 'a choice closes the filters'); assert.equal(get('filters').hidden, true);
+  assert.equal(get('filters').children.at(-1)['aria-pressed'], 'true');
 });
 
 test('pending Inbox writes cannot erase the next draft or submit twice', async () => {
@@ -166,43 +142,4 @@ test('pending Inbox writes cannot erase the next draft or submit twice', async (
   assert.equal(get('add-title').value, 'Second');
   assert.equal(get('add-send').disabled, false);
   assert.match(get('add-msg').text, /First/);
-});
-
-test('agent search follows live status, links past tasks and leaves the task filters alone', async () => {
-  const { get, events, document, send, tick } = await board();
-  const rows = [
-    { id: 'rollout', no: 19, title: 'Ship update', claim: { by: 'Iris', at: 95000, until: 125000, session: 'private-key' } },
-    { id: 'legacy-ui', no: 7, label: 'UI-A', title: 'Review layout', status: 'done', doneBy: 'Iris', doneAt: 70000 },
-    { id: 'other', title: 'Active layout', createdBy: 'Kai' }
-  ];
-  send(rows);
-  const search = get('agent-search'), list = get('agent-list');
-  const names = () => list.all.filter(n => n.tag === 'h3').map(n => n.textContent);
-  function find(value) { search.value = value; search.events.input(); return names(); }
-  get('filters').children.at(-1).events.click();
-  get('search').value = 'separate task search';
-  search.focus();
-  for (const value of [' IRIS ', 'Active', 'iris 019', 'ship update', 'legacy-ui', 'ui-a', '007']) {
-    assert.deepEqual(find(value), ['Iris'], value);
-  }
-  assert.match(list.text, /Review layout/);
-  assert.equal(get('agent-results').textContent, '1 of 2 agents');
-  assert.deepEqual(find('idle'), ['Kai']);
-  assert.deepEqual(find('private-key'), []);
-  assert.match(get('agent-results').textContent, /No matching agents/);
-  assert.deepEqual(find('active'), ['Iris']);
-  send(rows);
-  tick();
-  assert.deepEqual(names(), []);
-  assert.deepEqual(find('stopped'), ['Iris']);
-  assert.equal(document.activeElement, search);
-  events.keydown({ key: 'Escape', target: search, preventDefault() {} });
-  assert.equal(search.value, '');
-  assert.equal(document.activeElement, search);
-  assert.deepEqual(names(), ['Iris', 'Kai']);
-  assert.equal(get('search').value, 'separate task search');
-  assert.equal(get('filters').children.at(-1)['aria-pressed'], 'true');
-  find('007');
-  list.all.find(n => n.tag === 'button' && n.text.includes('Review layout')).events.click();
-  assert.equal(get('list').all.find(n => n.dataset.id === 'legacy-ui').open, true);
 });

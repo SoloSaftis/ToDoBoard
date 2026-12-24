@@ -29,9 +29,11 @@ const TEAM = {
   'todo-test-engineer': { model: 'sonnet', writes: true },
   'todo-reviewer': { model: 'opus', writes: false },
   'todo-security-reviewer': { model: 'sonnet', writes: false },
+  'todo-design-reviewer': { model: 'opus', writes: false },
+  'todo-manager': { model: 'sonnet', writes: false },
 };
 
-test('team: six agents, each with its model, tools that fit its role, the shared rules and a report', () => {
+test('team: eight agents, each with its model, tools that fit its role, the shared rules and a report', () => {
   const files = fs.readdirSync(path.join(ROOT, 'agents')).filter((f) => f.endsWith('.md')).sort();
   assert.deepEqual(files, Object.keys(TEAM).map((n) => `${n}.md`).sort());
   for (const [name, want] of Object.entries(TEAM)) {
@@ -48,7 +50,7 @@ test('team: six agents, each with its model, tools that fit its role, the shared
     if (name !== 'todo-security-reviewer') assert.match(text, /## Report/, name);
   }
   const worker = read(path.join(ROOT, 'agents', 'todo-worker.md'));
-  for (const step of ['todo_claim', 'todo_get', 'todo_update', 'todo_finish', 'todo_ask', 'release:true', 'agent: "t012"', 'NOT RUN']) assert.ok(worker.includes(step), `worker misses ${step}`);
+  for (const step of ['todo_say', 'start #012', 'done: ', 'ask the owner: ', 'handing back: ', 'agent: "t012"', 'NOT RUN']) assert.ok(worker.includes(step), `worker misses ${step}`);
   assert.match(worker, /never commit, push, merge/);
   assert.match(read(path.join(ROOT, 'agents', 'todo-reviewer.md')), /Must not be the agent that made the change/);
 });
@@ -56,7 +58,7 @@ test('team: six agents, each with its model, tools that fit its role, the shared
 test('skills: todo-run coordinates with the team, todo-verify gates with an independent reviewer', () => {
   const run = read(path.join(ROOT, 'skills', 'todo-run', 'SKILL.md'));
   assert.equal(frontmatter(run).name, 'todo-run');
-  for (const step of ['todo_inbox', 'todo_ack', 'todo_coordinate', 'subagent_type: "todo-worker"', 'todo-scout', 'todo-architect', 'todo-reviewer', 'todo-security-reviewer', 'FOR YOU', "owner's yes"]) {
+  for (const step of ['todo_inbox', 'todo_ack', 'todo_coordinate', 'subagent_type: "todo-worker"', 'todo-scout', 'todo-architect', 'todo-reviewer', 'todo-security-reviewer', 'todo-design-reviewer', 'todo-manager', 'FOR YOU', "owner's yes"]) {
     assert.ok(run.includes(step), `todo-run misses ${step}`);
   }
   const verify = read(path.join(ROOT, 'skills', 'todo-verify', 'SKILL.md'));
@@ -74,7 +76,7 @@ test('install: the button, the team and the skills land in ~/.claude, and nothin
   fs.mkdirSync(path.dirname(theirs), { recursive: true });
   fs.writeFileSync(theirs, 'keep me');
   const out = execFileSync(process.execPath, [path.join(ROOT, 'install.mjs')], { env: { ...process.env, TODO_INSTALL_HOME: home }, encoding: 'utf8' });
-  assert.match(out, /agents \(6\)/);
+  assert.match(out, /agents \(8\)/);
   assert.match(out, /skills \(2\)/);
   for (const name of Object.keys(TEAM)) assert.ok(fs.existsSync(path.join(home, '.claude', 'agents', `${name}.md`)), name);
   for (const name of ['todo-run', 'todo-verify', 'todo-button']) assert.ok(fs.existsSync(path.join(home, '.claude', 'skills', name, 'SKILL.md')), name);
@@ -92,4 +94,12 @@ test('a fresh install: no registry yet, the first register creates it, and the p
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'projects.json'), 'utf8')).projects[0].key, 'demo');
   const page = read(path.join(ROOT, 'server', 'page.html'));
   assert.ok(page.includes('__LIST_LABEL__') && !/<title>[^_]/.test(page)); // no list name baked into the page
+});
+
+// The board's own release parts (ToDoBoard only, not part of Smia's copy).
+test('board, MCP and button add-on share a version', () => {
+  const read = file => fs.readFileSync(new URL('../' + file, import.meta.url), 'utf8');
+  const { version } = JSON.parse(read('addon/.claude-plugin/plugin.json'));
+  assert.ok(read('server/page.html').includes('ToDoBoard v' + version));
+  assert.ok(read('mcp/server.mjs').includes("const VERSION = '" + version + "'"));
 });

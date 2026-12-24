@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { load, write } from '../server/store.mjs';
 import { hostSystem, lens, overallStatus, projectRow, syncSystems } from '../server/systems.mjs';
-import { board } from '../test-support/board.mjs';
+import { board, unfold } from '../test-support/board.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = path.join(ROOT, 'bin', 'todo.mjs');
@@ -119,10 +119,10 @@ test('CLI: systems, rows for some systems, per-system finish and the overview', 
   assert.match(cli('app', 'get', 'msi'), /Systems: Windows todo, Linux todo/);
 
   // done at a release finishes one system; the row moves to Done when all are finished.
-  cli('app', 'done', 'msi', '--system', 'Windows', '--version', '1.1');
+  cli('app', 'done', 'msi', '--by', 'rel', '--system', 'Windows', '--version', '1.1');
   assert.equal(row('msi').systems.Windows.status, 'done');
   assert.notEqual(row('msi').section, 'Done');
-  cli('app', 'done', 'msi', '--system', 'Linux');
+  cli('app', 'done', 'msi', '--by', 'rel', '--system', 'Linux');
   assert.equal(row('msi').status, 'done');
   assert.equal(row('msi').section, 'Done');
 });
@@ -162,7 +162,7 @@ test('page: overview chips, one tab per system, and owner buttons write that sys
   tabs()[2].events.click();
   assert.match(get('list').text, /MSI/);
   // Not needed on the Windows sub-board drops DLNA for Windows only.
-  const row = get('list').all.find((n) => n.dataset?.id === 'dlna');
+  const row = unfold(get, 'dlna');
   row.all.find((n) => n.tag === 'button' && n.textContent === 'Not needed').events.click();
   assert.equal(saved.at(-1).$system, 'Windows');
   assert.equal(saved.at(-1).status, 'dropped');
@@ -170,11 +170,12 @@ test('page: overview chips, one tab per system, and owner buttons write that sys
   assert.deepEqual(get('add-systems').pickBoxes.map((b) => [b.value, b.checked]), [['Linux', false], ['Windows', true]]);
 });
 
-test('page: without systems the board has no tabs, only the button to add them', async () => {
+test('page: without systems the board has no tabs, and the menu opens the form to add them', async () => {
   const { get, send, summary } = await board(() => Promise.resolve());
   summary({});
   send([{ id: 'a', no: 1, title: 'A', status: 'todo', section: 'Next' }]);
-  assert.deepEqual(get('systems').children.map((b) => b.textContent), ['Add systems (sub-boards)']);
+  assert.equal(get('systems').hidden, true); get('systems').querySelector = () => get('systems').all.find((n) => n.tag === 'input');
+  get('go-systems').events.click(); assert.equal(get('systems').hidden, false); assert.ok(get('systems').all.some((n) => n.tag === 'input'));
   assert.equal(get('add-systems').hidden, true);
 });
 
@@ -217,12 +218,12 @@ test('page: the overview hides per-system buttons on rows with systems', async (
   send([{ id: 'dlna', no: 1, title: 'DLNA', owner: 'owner', status: 'todo', section: 'Next', systems: { Linux: { status: 'done' }, Windows: { status: 'todo' } } },
     { id: 'docs', no: 2, title: 'Docs', owner: 'owner', status: 'todo', section: 'Next' }]);
   get('filters').children.find((n) => n.dataset.view === 'you').events.click(); // what waits on the owner shows on the overview too
-  assert.match(get('list').text, /DLNA Linux · done Windows · to do/);
-  const buttons = (id) => get('list').all.find((n) => n.dataset?.id === id).all.filter((n) => n.tag === 'button').map((n) => n.textContent);
+  assert.match(get('list').text, /DLNA\s+Linux · done Windows · to do/);
+  const buttons = (id) => unfold(get, id).all.filter((n) => n.tag === 'button').map((n) => n.textContent);
   assert.ok(!buttons('dlna').includes('Not needed'));
   assert.ok(!buttons('dlna').includes('Start'));
   assert.ok(buttons('docs').includes('Not needed'));
-  assert.match(get('list').text, /open the Linux or Windows tab/);
+  assert.match(unfold(get, 'dlna').text, /open the Linux or Windows tab/);
 });
 
 test('flow charts: agents set them, steps fill from their rows, loops and unknown rows are refused', () => {
@@ -256,13 +257,24 @@ test('page: flow charts draw outlined boxes filled green by the share done', asy
     { id: 'a', no: 1, title: 'A', status: 'todo', section: 'Next', systems: { Windows: { status: 'done' } } },
     { id: 'b', no: 2, title: 'B', status: 'todo', section: 'Next', systems: { Windows: { status: 'in_progress' } } },
     { id: 'c', no: 3, title: 'C', status: 'todo', section: 'Next', systems: { Windows: { status: 'todo' } } }]);
-  assert.equal(get('charts').hidden, false);
   const steps = get('charts-list').all.filter((n) => /^step/.test(n.className || ''));
   assert.deepEqual(steps.map((n) => n.className), ['step running', 'step']);
   const fills = get('charts-list').all.filter((n) => n.className === 'fill').map((n) => n.style.width);
   assert.deepEqual(fills, ['50%', '0%']);
   assert.match(get('charts-list').text, /1 of 2 done/);
+  // A box opens to show its tasks and what it waits for; the way there stands out.
+  steps[1].events.click(); assert.match(get('charts-list').text, /Waits for.*Build.*003 · C/s); steps[1].events.click(); assert.doesNotMatch(get('charts-list').text, /Waits for the boxes/);
   // The Linux tab leaves out a chart drawn for Windows.
   get('systems').children[1].events.click();
-  assert.equal(get('charts').hidden, true);
+  assert.match(get('charts-list').text, /No flow charts yet/); assert.doesNotMatch(get('charts-list').text, /Windows 1\.1\.1/);
+});
+
+test('page: knows the same per-system fields as the server, and shows each system\'s review', async () => {
+  const { SYSTEM_KEYS } = await import('../server/systems.mjs'), html = fs.readFileSync(new URL('../server/page.html', import.meta.url), 'utf8');
+  assert.deepEqual(JSON.parse(/SYSTEM_KEYS = (\[[^\]]*\])/.exec(html)[1]), SYSTEM_KEYS);
+  const { get, send, summary } = await board(() => Promise.resolve()); summary({ systems: ['Linux', 'Windows'] });
+  send([{ id: 'a', no: 1, title: 'A', status: 'todo', section: 'Next', systems: { Linux: { status: 'done', review: { state: 'passed', by: 'Rowan' } }, Windows: { status: 'todo', review: { state: 'failed', note: 'does not start' } } } }]);
+  get('systems').children[1].events.click(); get('filters').all.find((n) => n.events.click && /^History/.test(n.text.trim())).events.click(); assert.match(get('list').text, /checked by Rowan/);
+  get('filters').all.find((n) => n.events.click && /^Everything/.test(n.text.trim())).events.click();
+  get('systems').children[2].events.click(); assert.match(get('list').text, /review: not right yet/); assert.doesNotMatch(get('list').text, /Rowan/);
 });

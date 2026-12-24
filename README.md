@@ -1,7 +1,5 @@
 # ToDoBoard
 
-> This page shows the next version of ToDoBoard, which is on its way. What you download today is 2.0.0: it works the same way to install, but looks plainer and lacks some of what you see here.
-
 One to-do list that you and your AI agents share, on your own computer. Agents take the tasks, do them and show proof; the board tells you when it is your turn.
 
 <a href="docs/board-green-light.webp"><picture>
@@ -9,7 +7,7 @@ One to-do list that you and your AI agents share, on your own computer. Agents t
   <img src="docs/board-green-light.webp" width="1860" alt="The board of a made-up bakery project. Five robots sit in a pixel office. One of them asks a question, with two answers as buttons. Below are the latest work of each agent and the list of tasks, with what needs you on top.">
 </picture></a>
 
-**[Try a small one in your browser](https://solosaftis.github.io/ToDoBoard/)** · [Guide](docs/guide.md) · [Report a problem](https://github.com/SoloSaftis/ToDoBoard/issues)
+**[Try a small one in your browser](https://solosaftis.github.io/ToDoBoard/)** · [Watch one task from idea to done](https://solosaftis.github.io/ToDoBoard/#film) (39 seconds) · [Guide](docs/guide.md) · [Report a problem](https://github.com/SoloSaftis/ToDoBoard/issues)
 
 ## Start
 
@@ -36,13 +34,15 @@ codex mcp add todoboard -- node "$PWD/mcp/server.mjs"
 **3. Give your project a board**
 
 ```sh
-node bin/todo.mjs register my-app --label "My app" --match "my-app" --file "$HOME/my-app/.todo/todo.json"
+node bin/todo.mjs register "$HOME/my-app"
 node server/server.mjs
 ```
 
-`--match` is the name of the project's folder: that is how an agent finds the right board. Open `http://127.0.0.1:47615/my-app`, add a task, and tell the agent in that folder: “Work on the board.” If the project is public, add `.todo/` to its `.gitignore`.
+The folder's name is how an agent finds the right board. Open `http://127.0.0.1:47615` and choose the project, add a task, and tell the agent in that folder: “Work on the board.” If the project is public, add `.todo/` to its `.gitignore`.
 
 Any other agent program that can use MCP starts the same `mcp/server.mjs`. The rest can use the command line, `node bin/todo.mjs my-app next --by NAME --claim`.
+
+To take it all away again: `node install.mjs --uninstall`, and [what else there is](docs/guide.md#uninstall). Your boards stay in their projects.
 
 ## Who does what
 
@@ -53,7 +53,16 @@ Any other agent program that can use MCP starts the same `mcp/server.mjs`. The r
 | Say **Looks good** or **Send back**. | Write what they did and found while they work. |
 | Pause everybody, or let them work non-stop. | Show proof, and check each other's work. |
 
-<!-- COORDINATOR: talking to a coordinator in plain words goes here when it is built. Say nothing about it before. -->
+Agents need no forms. They tell the board in plain words what they do, and it keeps the paperwork in order:
+
+```text
+“take the next task”
+“found the cause: the price is rounded twice”
+“ask the owner: A or B? I would pick A because it is on more phones”
+“done: node --test, 41 pass, 0 fail”
+```
+
+This coordinator is ordinary code with [fixed forms](docs/guide.md#talking-to-the-coordinator), not a model. It never approves, publishes, spends or answers for you.
 
 ## One line says whose turn it is
 
@@ -89,6 +98,7 @@ One person, one computer: boards are not shared between computers. Tested on Lin
 ## More
 
 - [The guide](docs/guide.md): all commands, tools, rules and settings, non-stop work and how the list is stored.
+- [What is new](CHANGELOG.md), and how to update from 2.0.0.
 - [AGENTS.md](AGENTS.md): what an agent reads first.
 - [Smia](https://solosaftis.github.io/Smia/): the workbench around the board, with projects, chat and settings in one window.
 - Tests: `node --test tests/*.test.mjs`

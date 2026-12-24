@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { OUTCOME_TEXT, nextTry, outcomesOf } from './attempts.mjs';
 import { NEEDS, SHORT_GUIDE } from './knowledge.mjs';
 import { rowGaps } from './rules.mjs';
+import { isDraft, undrafted } from './drafts.mjs';
 import { projectRow, systemsOf } from './systems.mjs';
 
 export const hash = (...parts) => crypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 16);
@@ -89,14 +90,18 @@ export function evidenceResult(answers, row) {
 const refsOf = (rows) => { const short = rows.map((r) => String(r.label ?? r.no ?? r.id)); return short.map((s, i) => (short.filter((x) => x === s).length > 1 ? rows[i].id : s)); };
 
 /// The ready tasks: which first, and which agent for each. Readiness itself is decided by code.
-export function planJob(ready, system) {
+/// `orders` holds the same question twice, the tasks turned round the second time (see steadyPlan).
+export function planJob(ready, system, rules = '') {
   const rows = ready.slice(0, 8), ids = refsOf(rows);
   const history = (r) => outcomesOf(r).slice(-3).map((a) => OUTCOME_TEXT[a.outcome]).join(', ');
   const known = (r) => (texts(r.files).length ? texts(r.files) : texts(r.suggestion?.files)).slice(0, 5);
-  return { kind: 'plan', system, refs: ids, ids: rows.map((r) => r.id), stamp: hash(rows.map((r) => [r.id, r.title, r.note, r.priority, r.deadline, known(r), history(r)])),
-    split: rows.filter((r) => nextTry(r)?.stop).map((r) => r.id),
-    schema: obj({ steps: list(obj({ task: pick(...ids), agent: pick(...Object.keys(ROLES)), why: str(160) }), rows.length, rows.length) }),
-    prompt: `Agents:\n${Object.entries(ROLES).map(([k, v]) => `${k}: ${v}`).join('\n')}\n\nThese tasks can all start now:\n${rows.map((r, i) => `<task>\n${ids[i]}: ${cut(r.title, 200)} (priority ${r.priority ?? 'normal'}${r.deadline ? `, due ${r.deadline}` : ''}; files ${known(r).join(', ') || 'unknown'}${history(r) ? `; earlier tries: ${history(r)}` : ''})\n${cut(r.note, 300)}\n</task>`).join('\n')}\nPut every task once in the order to start them: urgent and due work first, then work others build on. Name the agent for each and why, in a few words.` };
+  const same = rows.map((r) => r.id), question = (turn) => ({ kind: 'plan', refs: turn.map((i) => ids[i]), ids: turn.map((i) => same[i]),
+    schema: obj({ steps: list(obj({ task: pick(...turn.map((i) => ids[i])), agent: pick(...Object.keys(ROLES)), why: str(160) }), rows.length, rows.length) }),
+    prompt: `Agents:\n${Object.entries(ROLES).map(([k, v]) => `${k}: ${v}`).join('\n')}\n\nThese tasks can all start now:\n${turn.map((i) => [rows[i], i]).map(([r, i]) => `<task>\n${ids[i]}: ${cut(r.title, 200)} (priority ${r.priority ?? 'normal'}${r.deadline ? `, due ${r.deadline}` : ''}; files ${known(r).join(', ') || 'unknown'}${history(r) ? `; earlier tries: ${history(r)}` : ''})\n${cut(r.note, 300)}\n</task>`).join('\n')}\nPut every task once in the order to start them: urgent and due work first, then work others build on. Name the agent for each and why, in a few words.` });
+  // Always the same two questions for the same tasks, however the board lists them.
+  const turn = rows.map((_, i) => i).sort((a, b) => (same[a] < same[b] ? -1 : 1)), orders = rows.length > 1 ? [question(turn), question([...turn].reverse())] : [question(turn)];
+  return { ...orders[0], system, refs: ids, ids: same, orders, stamp: hash('two orders', rows.map((r) => [r.id, r.title, r.note, r.priority, r.deadline, known(r), history(r)]), ...ruleLines(rules)),
+    split: rows.filter((r) => nextTry(r)?.stop).map((r) => r.id) };
 }
 export function planResult(answer, job) {
   const byRef = new Map(job.refs.map((ref, i) => [ref, job.ids[i]]));
@@ -106,6 +111,76 @@ export function planResult(answer, job) {
   // Tried too often already: more of the same gives nothing, whatever the model thinks.
   for (const s of steps) if (job.split?.includes(s.id)) Object.assign(s, { agent: 'todo-architect', why: 'tried several times without a right answer: split it first' });
   return steps;
+}
+
+/// A small model tends to pick by place, not by meaning. So it gets the tasks in two orders, and only what it
+/// says both times counts; between the rest the board's own order stays. `unclear`: it named no steady first task.
+export async function steadyPlan(job, ask) {
+  const said = []; for (const q of job.orders) said.push(planResult(await ask(q), { ...q, split: job.split }));
+  const at = said.map((steps) => new Map(steps.map((s, i) => [s.id, i]))), before = (a, b) => at.every((m) => m.get(a) < m.get(b));
+  const free = (left) => left.filter((id) => !left.some((x) => before(x, id))), steps = []; let left = [...job.ids]; const unclear = free(left).length > 1;
+  while (left.length) { const id = free(left)[0]; const [one, ...more] = said.map((x) => x.find((s) => s.id === id));
+    // A reason counts only where the order and the agent are steady; the board's own words about a split always do.
+    steps.push(job.split?.includes(id) || (!unclear && more.every((s) => s.agent === one.agent)) ? one : { ...one, why: '' }); left = left.filter((x) => x !== id); }
+  return { steps, unclear };
+}
+
+// ---- The owner's rules about order and agents. A small model told to "follow these rules" mostly does
+// not. So it reads each rule once, says for each task whether the rule is about it, and code does the rest.
+export const ruleLines = (text) => String(text ?? '').split('\n').map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').trim()).filter((l) => l && !l.startsWith('#')).slice(0, 12);
+const DOES = ['first', 'last', 'before', 'agent', 'other'];
+export const ruleJob = (rule) => ({ schema: obj({ does: pick(...DOES), tasks: str(80), then: str(80), agent: pick(...Object.keys(ROLES), 'none') }),
+  prompt: `What does this rule of the owner do with a list of tasks?
+first: one kind of task goes to the front.
+last: one kind of task goes to the end.
+before: one kind of task goes before another kind.
+agent: it says which agent takes one kind of task.
+other: anything else, such as how to write or what to check.
+
+Examples:
+"Security always goes first." -> does first, tasks "security", then "", agent none
+"Leave translations until the end." -> does last, tasks "translations", then "", agent none
+"Small fixes go before large changes." -> does before, tasks "small fixes", then "large changes", agent none
+"Send a scout first in the network code." -> does agent, tasks "network code", then "", agent todo-scout
+"Always give anything about payments to todo-security-reviewer." -> does agent, tasks "payments", then "", agent todo-security-reviewer
+"Keep it friendly." -> does other, tasks "", then "", agent none
+
+Agents: ${Object.keys(ROLES).join(', ')}
+
+<rule>
+${cut(rule, 300)}
+</rule>
+tasks: the kind of task the rule is about, in the words of the rule. then: only for before, the other kind.` });
+// Worded and measured on 72 known pairs: 69 right. Without the examples it nearly always says no.
+export const aboutJob = (row, kind) => ({ schema: obj({ why: str(100), yes: { type: 'boolean' } }),
+  prompt: `Does this task belong to the kind "${cut(kind, 80)}"?
+
+Examples:
+Task "The window freezes when I resize it", kind "bugs" -> yes, something is broken
+Task "Add dark mode", kind "bugs" -> no, it is something new
+Task "Add dark mode", kind "new features" -> yes
+Task "The picture flickers", kind "video" -> yes
+Task "Order new chairs", kind "network" -> no
+
+<task>
+Title: ${cut(row.title, 200)}
+${cut(row.note, 300)}
+</task>
+why: a few words. yes: does it belong to "${cut(kind, 80)}"?` });
+/// The steps in the order the rules give. `ask(job)` puts one question to the model. The first rule weighs most.
+/// `placed` collects the tasks a rule about order put where they are.
+export async function followRules(steps, rows, rules, ask, split = [], placed = new Set()) {
+  const known = new Map(), is = async (id, kind) => { const k = `${id}\n${kind}`; if (!known.has(k)) known.set(k, (await ask(aboutJob(rows.find((r) => r.id === id), kind))).yes === true); return known.get(k); };
+  const those = async (kind) => { const out = []; for (const s of steps) if (await is(s.id, kind)) out.push(s); return out; }; let out = steps.map((s) => ({ ...s }));
+  for (const rule of ruleLines(rules).reverse()) {
+    const r = await ask(ruleJob(rule)); if (r.does === 'other' || !DOES.includes(r.does) || !r.tasks.trim()) continue;
+    const ids = new Set((await those(r.tasks)).map((s) => s.id)), hit = (s) => ids.has(s.id); if (!ids.size) continue; let moved = [];
+    if (r.does === 'agent') { if (Object.hasOwn(ROLES, r.agent)) for (const s of out) if (hit(s) && !split.includes(s.id)) { s.agent = r.agent; moved.push(s); } }
+    else if (r.does === 'before') { const later = new Set((await those(r.then)).map((s) => s.id).filter((id) => !ids.has(id))), both = (s) => hit(s) || later.has(s.id), sorted = [...out.filter(hit), ...out.filter((s) => later.has(s.id))]; if (later.size) { moved = out.filter(hit); out = out.map((s) => (both(s) ? sorted.shift() : s)); } }
+    else { moved = out.filter(hit); const rest = out.filter((s) => !hit(s)); out = r.does === 'first' ? [...moved, ...rest] : [...rest, ...moved]; }
+    for (const s of moved) { if (r.does !== 'agent') placed.add(s.id); s.why = cut(`your rule: ${rule}`, 160); }
+  }
+  return out;
 }
 
 /// Would a ready-made tool do this task faster? The answer is one word from a fixed list.
@@ -130,6 +205,39 @@ ${cut(row.note, 800)}
 </task>
 why: what the agent has to do in this task, in a few words. need: the kind of tool that action cannot do without, or none.` };
 }
+
+/// Would one of the things the handbook found really help? One question for each: a small model that
+/// chooses from a list mostly takes none, or one that only shares a word. A yes is asked again in other words.
+export function useJob(row, found) {
+  return { kind: 'use', id: row.id, stamp: hash(row.title, row.note, found.map((p) => p.id)), pages: found.map((p) => p.id), asks: found.map((p) => ({
+    schema: obj({ task: str(100), helper: str(100), fits: pick('yes', 'no') }),
+    prompt: `Is this helper made for the job in this task?
+
+Helper: ${cut(p.title, 80)}. ${cut(p.text.replace(/\s+/g, ' '), 320)}
+
+<task>
+Title: ${cut(row.title, 300)}
+${cut(row.note, 600)}
+</task>
+task: what has to be done, in a few words. helper: what the helper is made for. fits: yes when they are the same kind of job on the same kind of thing, else no. Changing the code of a program is not the job of a helper for documents, sales or design.`,
+    sure: { schema: obj({ why: str(120), yes: { type: 'boolean' } }), prompt: `Would an expert open this helper to do this task?
+
+Examples:
+Task "Fill in the claim form claim.pdf", helper "Fill PDF form fields" -> yes
+Task "The form on the login page is broken", helper "Fill PDF form fields" -> no, that is a bug in a program
+Task "Buttons are cut off on small screens", helper "Crop photos" -> no, that is a bug in a program
+Task "Make a poster in Canva", helper "Create designs in Canva" -> yes
+
+Helper: ${cut(p.title, 80)}. ${cut(p.text.replace(/\s+/g, ' '), 320)}
+
+<task>
+Title: ${cut(row.title, 300)}
+${cut(row.note, 600)}
+</task>
+why: a few words. yes: would it be opened for this?` } })) };
+}
+/// The first page that gets two times yes, or null. `ask(job)` puts one question to the model.
+export async function chooseUse(job, ask) { for (const [i, q] of job.asks.entries()) if ((await ask(q)).fits === 'yes' && (await ask(q.sure)).yes === true) return job.pages[i]; return null; }
 
 /// A task handed back unfinished: did the note leave the next agent anything?
 export function handbackJob(row, system) {
@@ -162,7 +270,8 @@ export const handbackResult = (answer) => (/^\W*(?:nothing|none|n\/a)?\W*$/i.tes
 export function stillWanted(job, data) {
   const row = data.docs[`tasks/${job.id}`];
   if (!row) return false;
-  if (job.kind === 'fill') return !closed(row) && rowGaps(row).length > 0 && fillJob({ ...row, id: job.id }, []).stamp === job.stamp;
+  if (job.kind === 'fill') return !closed(row) && rowGaps(undrafted(row)).length > 0 && fillJob({ ...row, id: job.id }, []).stamp === job.stamp;
+  if (job.kind === 'use') return !closed(row) && useJob({ ...row, id: job.id }, job.pages.map((id) => ({ id, title: '', text: '' }))).stamp === job.stamp;
   if (job.kind === 'tool') return !closed(row) && toolJob({ ...row, id: job.id }).stamp === job.stamp;
   const seen = job.system ? projectRow({ ...row, id: job.id }, job.system) : row;
   if (job.kind === 'handback') return !closed(seen) && seen.attempts?.at(-1)?.to === job.stamp;
@@ -170,18 +279,19 @@ export function stillWanted(job, data) {
 }
 
 /// Everything worth thinking about on a board now, most useful first. `ready(system)` is the code's own list.
-export function jobsFor(data, files, ready) {
+/// `help(row)` gives the pages of the handbook that may fit a task.
+export function jobsFor(data, files, ready, help = () => [], rules = '', known = '') {
   const meta = data.docs['meta/summary'] ?? {}, jobs = [];
   const rows = Object.entries(data.docs).filter(([k]) => k.startsWith('tasks/')).map(([k, d]) => ({ ...d, id: k.slice(6) }));
   for (const row of rows) {
-    if (closed(row) || row.owner === 'owner' || row.owner === 'you' || !row.title || !rowGaps(row).length) continue;
+    if (closed(row) || row.owner === 'owner' || row.owner === 'you' || !row.title || !rowGaps(undrafted(row)).length) continue;
     const job = fillJob(row, files);
-    if (row.suggestion?.stamp !== job.stamp) jobs.push(job);
+    if (row.suggestion?.stamp !== job.stamp || (row.suggestion.known ?? '') !== known) jobs.push({ ...job, known });
   }
   // Only work finished since the coordinator first looked: older tasks were not written to be judged.
   for (const row of rows) for (const system of systemsOf(row).length ? systemsOf(row) : ['']) {
     const seen = system ? projectRow(row, system) : row;
-    if (seen.status !== 'done' || !seen.evidence || !row.acceptance?.length || !(Date.parse(seen.doneAt) >= Date.parse(meta.aiSince))) continue;
+    if (seen.status !== 'done' || !seen.evidence || !row.acceptance?.length || isDraft(row, 'acceptance') || !(Date.parse(seen.doneAt) >= Date.parse(meta.aiSince))) continue;
     const job = evidenceJob(seen, system);
     if (row.evidenceCheck?.[system || 'all']?.stamp !== job.stamp) jobs.push(job);
   }
@@ -195,12 +305,13 @@ export function jobsFor(data, files, ready) {
   for (const system of meta.systems?.length ? meta.systems : ['']) {
     const list = ready(system || null);
     if (!list.length) { if (meta.plans?.[system || 'all']?.steps?.length) jobs.push({ kind: 'clear', system }); continue; }
-    const job = planJob(list, system);
+    const job = planJob(list, system, rules); if (known) job.stamp = hash(job.stamp, known);
     if (meta.plans?.[system || 'all']?.stamp !== job.stamp) jobs.push(job);
     for (const row of list.slice(0, 8)) if (!hinted.has(row.id)) {
       hinted.add(row.id);
       const hint = toolJob(row);
       if (row.toolHint?.stamp !== hint.stamp) jobs.push(hint);
+      const found = help(row), use = found.length ? useJob(row, found) : null; if (use && row.handbookHint?.stamp !== use.stamp) jobs.push(use); else if (!use && row.handbookHint?.page) jobs.push({ kind: 'nohelp', id: row.id });
     }
   }
   return jobs;

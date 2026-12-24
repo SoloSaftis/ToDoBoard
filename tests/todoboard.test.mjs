@@ -7,7 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { freePort } from '../test-support/port.mjs';
 import { load, merge, nextNumber, write } from '../server/store.mjs';
+import { moreTools } from '../mcp/more-tools.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = path.join(ROOT, 'bin', 'todo.mjs');
@@ -21,7 +23,7 @@ function sandbox(port = 0) {
     { key: 'alpha', label: 'Alpha To-Do', match: 'alpha', file },
     { key: 'beta', label: 'Beta To-Do', match: 'beta', url: 'https://example.test/beta' },
   ] }));
-  const env = { ...process.env, TODO_REGISTRY: registry };
+  const env = { ...process.env, TODO_REGISTRY: registry, TODO_SMIA: path.join(dir, 'smia') }; // never this computer's own Smia settings
   const cli = (...args) => execFileSync(process.execPath, [CLI, ...args], { env, encoding: 'utf8' }).trim();
   const fail = (...args) => spawnSync(process.execPath, [CLI, ...args], { env, encoding: 'utf8' });
   return { dir, file, registry, env, cli, fail };
@@ -91,7 +93,7 @@ test('inbox: owner actions, typed answers with their asker, kinds and labelled n
   cli('alpha', 'add', 'drop', JSON.stringify({ title: 'Drop me', section: 'Now', status: 'dropped', ownerAction: { what: 'dropped', at: '2026-11-22T12:00:00Z', seen: false } }));
   cli('alpha', 'add', 'ask', JSON.stringify({ title: 'Ask me', section: 'Now', status: 'waiting', decision: { question: 'Start now?', options: [], from: 't163-fix', answer: 'Yes, but after 041 merges' } }));
   cli('alpha', 'add', 'q', JSON.stringify({ title: 'Why?', section: 'Inbox', status: 'todo', source: 'owner', triaged: false, kind: 'question', owner: 'owner' }));
-  cli('alpha', 'add', 'b', JSON.stringify({ title: 'Lettered', no: 2, label: '002b', section: 'Now', status: 'done', doNext: true }));
+  cli('alpha', 'add', 'b', JSON.stringify({ title: 'Lettered', no: 2, label: '002b', section: 'Now', status: 'done', doNext: true }), '--force');
   const inbox = cli('alpha', 'inbox');
   assert.match(inbox, /DROPPED  001 drop: Drop me \(now dropped\)/);
   assert.match(inbox, /ANSWER {3}002 ask: "Yes, but after 041 merges" to "Start now\?" \(asked by t163-fix\)/);
@@ -106,7 +108,7 @@ test('inbox: owner actions, typed answers with their asker, kinds and labelled n
 test('page: search, questions panel, own-words answers, owner actions and moving between sections', () => {
   const page = fs.readFileSync(path.join(ROOT, 'server', 'page.html'), 'utf8');
   for (const marker of ['id="search"', 'id="asks"', 'Changed since your last visit', 'function answerForm', 'Not needed', 'Bring it back',
-    "Reopen: it isn't right", "I've done it", '"sec-"', 'ArrowUp', 'no news for', 'id="add-kind"', 'id="add-owner"']) {
+    'Open again', 'Looks good', 'Send back', '"sec-"', 'ArrowUp', 'no news for', 'id="add-kind"', 'id="add-owner"']) {
     assert.ok(page.includes(marker), `page is missing ${marker}`);
   }
   // Offline: no external scripts, styles or fonts.
@@ -127,7 +129,7 @@ test('tool: the agent commands; done only through finish with evidence; flags in
   assert.equal(fail('alpha', 'finish', '001', '--by', 's1', '--evidence', 'ok').status, 1);
   assert.match(cli('alpha', 'ask', '001', '--by', 's1', '--question', 'Now?', '--options', 'yes|no', '--recommended', 'yes'), /question is on the owner's page/);
   cli('alpha', 'update', '001', '{"decision":{"answer":"yes"}}');
-  assert.equal(cli('alpha', 'finish', '001', '--by', 's1', '--evidence', 'node --test: 9 pass, 0 fail'), '001 done.');
+  assert.equal(cli('alpha', 'finish', '001', '--by', 's1', '--evidence', 'node --test: 9 pass, 0 fail'), '001 done. It waits for somebody else to run the check.');
   assert.match(cli('alpha', 'get', '001'), /Evidence: node --test: 9 pass, 0 fail/);
   assert.equal(JSON.parse(cli('alpha', 'get', '001', '--json')).log.length, 5);
   cli('alpha', 'add', 'b', JSON.stringify({ title: 'B' }));
@@ -136,7 +138,7 @@ test('tool: the agent commands; done only through finish with evidence; flags in
 
 test('tool: projects lists by folder; register adds a project with its own file', () => {
   const { cli, fail, dir, registry } = sandbox(47999);
-  assert.deepEqual(JSON.parse(cli('projects', '--json', '--cwd', 'C:/Dev/Alpha/src')).map((p) => p.key), ['alpha']);
+  assert.deepEqual(JSON.parse(cli('projects', '--json', '--cwd', 'C:/Projects/alpha/src')).map((p) => p.key), ['alpha']);
   assert.equal(JSON.parse(cli('projects', '--json', '--cwd', 'C:/elsewhere')).length, 2);
   const own = path.join(dir, 'gamma-project', 'todo.json');
   assert.match(cli('register', 'gamma', '--label', 'Gamma To-Do', '--match', 'gamma', '--file', own), /gamma registered: http:\/\/127\.0\.0\.1:47999\/gamma/);
@@ -148,7 +150,7 @@ test('tool: projects lists by folder; register adds a project with its own file'
 });
 
 test('server: serves the page and state, accepts its own writes, refuses foreign ones', async () => {
-  const port = 20000 + Math.floor(Math.random() * 9000);
+  const port = await freePort();
   const { env, file } = sandbox(port);
   write(file, 'set', 'tasks/one', { title: 'One', no: 1, section: 'Now', status: 'todo' });
   const child = spawn(process.execPath, [SERVER], { env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -189,7 +191,7 @@ test('MCP server: lists its tools, works on its own project and refuses another'
   cli('alpha', 'add', 'first', JSON.stringify({ title: 'First', section: 'Now', sectionOrder: 1, order: 1, status: 'todo' }));
   const own = path.join(dir, 'gamma-project', 'todo.json');
   cli('register', 'gamma', '--label', 'Gamma To-Do', '--match', 'gamma', '--file', own);
-  const child = spawn(process.execPath, [path.join(ROOT, 'mcp', 'server.mjs')], { env: { ...env, TODO_CWD: 'C:/Dev/Alpha/src' }, stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = spawn(process.execPath, [path.join(ROOT, 'mcp', 'server.mjs')], { env: { ...env, TODO_CWD: 'C:/Projects/alpha/src' }, stdio: ['pipe', 'pipe', 'inherit'] });
   try {
     const lines = [];
     let buffer = '';
@@ -213,7 +215,8 @@ test('MCP server: lists its tools, works on its own project and refuses another'
     assert.equal(init.result.serverInfo.name, 'todoboard');
     child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
     const names = (await call('tools/list', {})).result.tools.map((t) => t.name);
-    assert.deepEqual(names, ['todo_inbox', 'todo_wait', 'todo_next', 'todo_list', 'todo_search', 'todo_get', 'todo_claim', 'todo_finish', 'todo_ask', 'todo_add', 'todo_update', 'todo_chart', 'todo_ack', 'todo_done', 'todo_coordinate', 'todo_guide', 'todo_tools', 'todo_projects']);
+    const board = ['todo_say', 'todo_inbox', 'todo_wait', 'todo_next', 'todo_list', 'todo_search', 'todo_get', 'todo_claim', 'todo_finish', 'todo_review', 'todo_ask', 'todo_add', 'todo_update', 'todo_chart', 'todo_ack', 'todo_done', 'todo_coordinate', 'todo_guide', 'todo_wiki', 'todo_context', 'todo_tools', 'todo_projects'];
+    assert.deepEqual(names, [...board, ...moreTools({}).map((t) => t.name)]); // a window around the board may add its own
     assert.ok(!names.some((name) => /delete/.test(name)));
 
     assert.match((await tool('todo_list', {})).content[0].text, /^001 todo/m);
@@ -290,17 +293,17 @@ test('ack: marks a row handled in one write, only the kinds asked for, and nothi
 
 test('done: finishes several rows at once at the end of Done; a typo changes nothing', () => {
   const { cli, fail, file } = sandbox();
-  cli('alpha', 'add', 'old', JSON.stringify({ title: 'Old', section: 'Done', sectionOrder: 9, order: 4, status: 'done', doneAt: '2026-11-01T00:00:00Z' }));
+  cli('alpha', 'add', 'old', JSON.stringify({ title: 'Old', section: 'Done', sectionOrder: 9, order: 4, status: 'done', doneAt: '2026-11-01T00:00:00Z' }), '--force');
   cli('alpha', 'add', 'a', JSON.stringify({ title: 'A', section: 'Now', sectionOrder: 1, order: 1, status: 'in_progress', priority: 'urgent', pr: 48 }));
   cli('alpha', 'add', 'b', JSON.stringify({ title: 'B', section: 'Next', sectionOrder: 2, order: 7, status: 'in_progress' }));
   const untouched = fs.readFileSync(file, 'utf8');
-  const bad = fail('alpha', 'done', 'a', 'nope', '--version', '1.4.0');
+  const bad = fail('alpha', 'done', 'a', 'nope', '--by', 'rel', '--version', '1.4.0');
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /No row nope; nothing was changed/);
   assert.equal(fs.readFileSync(file, 'utf8'), untouched);
   assert.equal(fail('alpha', 'done').status, 1);
 
-  assert.equal(cli('alpha', 'done', 'a', 'b', '--version', '1.4.0', '--note', 'Released in 1.4.0.'), '2 rows done: 002, 003');
+  assert.equal(cli('alpha', 'done', 'a', 'b', '--by', 'rel', '--version', '1.4.0', '--note', 'Released in 1.4.0.'), '2 rows done: 002, 003. It waits for somebody else to run the check.');
   const docs = load(file).docs;
   for (const [id, order] of [['a', 5], ['b', 6]]) {
     const row = docs[`tasks/${id}`];
@@ -315,7 +318,7 @@ test('done: finishes several rows at once at the end of Done; a typo changes not
   assert.equal(docs['tasks/a'].priority, 'urgent'); // the owner's fields stay
   assert.equal(docs['tasks/a'].pr, 48);
   // Again: rows already done keep their place and date; only the given fields change.
-  cli('alpha', 'done', 'old', 'a', '--note', 'Shipped.');
+  cli('alpha', 'done', 'old', 'a', '--by', 'rel', '--note', 'Shipped.');
   const again = load(file).docs;
   assert.equal(again['tasks/old'].order, 4);
   assert.equal(again['tasks/old'].doneAt, '2026-11-01T00:00:00Z');
@@ -327,7 +330,7 @@ test('done: finishes several rows at once at the end of Done; a typo changes not
 test('done: without a Done section it opens one after the last section', () => {
   const { cli, file } = sandbox();
   cli('alpha', 'add', 'x', JSON.stringify({ title: 'X', section: 'Later', sectionOrder: 5, order: 2, status: 'todo' }));
-  cli('alpha', 'done', 'x');
+  cli('alpha', 'done', 'x', '--force');
   const row = load(file).docs['tasks/x'];
   assert.deepEqual([row.section, row.sectionOrder, row.order, row.status], ['Done', 6, 1, 'done']);
   assert.equal(row.version, undefined);
@@ -336,7 +339,7 @@ test('done: without a Done section it opens one after the last section', () => {
 test('MCP server: todo_ack and todo_done work on its own list', async () => {
   const { env, cli, file } = sandbox(21997);
   cli('alpha', 'add', 'mine', JSON.stringify({ title: 'Mine', section: 'Inbox', sectionOrder: 0, order: 1, status: 'todo', source: 'owner', triaged: false }));
-  const child = spawn(process.execPath, [path.join(ROOT, 'mcp', 'server.mjs')], { env: { ...env, TODO_CWD: 'C:/Dev/Alpha' }, stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = spawn(process.execPath, [path.join(ROOT, 'mcp', 'server.mjs')], { env: { ...env, TODO_CWD: 'C:/Projects/alpha' }, stdio: ['pipe', 'pipe', 'inherit'] });
   try {
     let buffer = '';
     const waiters = [];
@@ -354,7 +357,7 @@ test('MCP server: todo_ack and todo_done work on its own list', async () => {
     await tool('todo_inbox', {});
     assert.equal((await tool('todo_ack', { row: 'mine' })).content[0].text, 'mine: marked new handled');
     assert.equal(load(file).docs['tasks/mine'].triaged, true);
-    assert.equal((await tool('todo_done', { rows: ['mine'], version: '2.0.0' })).content[0].text, '1 row done: 001');
+    assert.equal((await tool('todo_done', { rows: ['mine'], version: '2.0.0' })).content[0].text, '1 row done: 001. It waits for somebody else to run the check.');
     assert.equal(load(file).docs['tasks/mine'].section, 'Done');
     const refused = await tool('todo_done', { rows: ['ghost'], version: '2.0.1' });
     assert.equal((await tool('todo_done', { rows: ['mine'] })).isError, true); // a release needs its version or evidence

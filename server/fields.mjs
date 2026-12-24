@@ -1,4 +1,4 @@
-import { validDate } from './planning.mjs';
+import { FIXED, validDate, wordsFor } from './planning.mjs';
 // What a session may write, field by field, checked against the row as it is stored.
 // An allowlist: a field that is not here cannot be written by a session at all. The owner's
 // page and the command-line tool (the owner's own tool) are not limited by it.
@@ -16,14 +16,17 @@ const ROW = {
   sectionOrder: [Number.isFinite, 'a number'],
   order: [Number.isFinite, 'a number'],
   deadline: [v => v === '' || validDate(v), 'a valid YYYY-MM-DD date or empty text'],
-  pace: [oneOf('relaxed', 'normal', 'fast'), 'relaxed, normal or fast'],
-  effort: [oneOf('auto', 'low', 'medium', 'high'), 'auto, low, medium or high'],
-  priority: [oneOf('urgent', 'soon', 'normal', 'later'), 'urgent, soon, normal or later'],
-  kind: [oneOf('task', 'bug', 'question'), 'task, bug or question'],
+  pace: [oneOf(...FIXED.pace), wordsFor('pace')],
+  effort: [oneOf(...FIXED.effort), wordsFor('effort')],
+  priority: [oneOf(...FIXED.priority), wordsFor('priority')],
+  kind: [oneOf(...FIXED.kind), wordsFor('kind')],
   owner: [oneOf('claude', 'owner'), 'claude or owner'],
   status: [oneOf('todo', 'in_progress', 'waiting'), 'todo, in_progress or waiting (done goes through todo_finish; dropping a row is the owner\'s call)'],
   acceptance: [texts(30, 500), 'a list of checks (text)'],
   files: [texts(100, 300), 'a list of paths'],
+  // What an agent has to read besides the files it changes, and what later tasks may build on.
+  reads: [texts(30, 300), 'a list of paths or parts of files to read, besides files'],
+  handsBack: [text(1000), 'text: the names, files or formats later tasks may build on'],
   verify: [(v) => text(1000)(v) || texts(10, 1000)(v), 'a command or check (text, or a list of them)'],
   outOfScope: [text(2000), 'text'],
   blockedBy: [(v) => Array.isArray(v) && v.length <= 30 && v.every((x) => text(200)(x) || Number.isInteger(x)), 'a list of row numbers'],
@@ -64,6 +67,9 @@ function shape(rules, patch, what) {
   }
 }
 
+/// Tasks the owner put aside. No agent takes one, and only the owner brings it back.
+export const isLater = (row) => String(row?.section ?? '').trim().toLowerCase() === 'later';
+
 /// Throws unless a session may write `patch` on the stored row `doc` (or on a new row when `doc` is null).
 export function checkSessionRow(doc, patch) {
   shape(ROW, patch, 'a row');
@@ -77,6 +83,7 @@ export function checkSessionRow(doc, patch) {
   // What the owner set stays the owner's.
   if ((doc.planningBy === 'owner' || doc.source === 'owner') && ['deadline', 'pace', 'effort'].some(k => k in patch)) throw new Error('The owner controls this schedule');
   if ('priority' in patch && doc.priorityBy === 'owner') throw new Error('The owner set this priority; leave it, or ask with todo_ask');
+  if ('section' in patch && isLater(doc) && !isLater(patch)) throw new Error('This row is in Later: only the owner brings it back, on the page');
   if (['section', 'sectionOrder', 'order'].some((k) => k in patch) && (doc.movedAt || doc.placedAt)) throw new Error('The owner placed this row; leave its place');
   if (doc.source === 'owner' && ['title', 'note', 'owner', 'kind', 'priority'].some((k) => k in patch)) throw new Error('These are the owner\'s words on a row the owner added; add a log line instead');
 }

@@ -4,19 +4,23 @@
 // two seconds. The MCP server (mcp/server.mjs) offers the same work as tools.
 //
 //   node bin/todo.mjs projects [--json] [--cwd <folder>]     lists for a folder (all when none matches)
+//   node bin/todo.mjs register "<the project's folder>"          (its name, and its list in .todo/todo.json there)
 //   node bin/todo.mjs register <key> --label "X To-Do" --match "<folder name pattern>" --file "<project's own todo.json>"
+//   node bin/todo.mjs <key> say --by <session> "words"      tell or ask the coordinator anything, in plain words; it does the rest
 //   node bin/todo.mjs <key> list [--section Now] [--owner] [--all]   open rows, one line each (--all: finished too)
 //   node bin/todo.mjs <key> search "words" [--section Now] [--all]
 //   node bin/todo.mjs <key> inbox [--json]                   what the owner did on the page
 //   node bin/todo.mjs <key> ack <row> [--only new,answer,note,action,moved]   mark that row's inbox items handled
-//   node bin/todo.mjs <key> done <row>... [--version 1.4.0] [--note "..."]   finish rows in one write (at a release): status done, section Done, doneAt
+//   node bin/todo.mjs <key> done <row>... --by <session> [--version 1.4.0] [--note "..."]   finish rows in one write (at a release): status done, section Done, doneAt
 //   node bin/todo.mjs <key> next --by <session> [--claim] [--effort low|medium|high]    the best ready row, in full
 //   node bin/todo.mjs <key> get <row>                        a row as a card (--json: raw)
 //   node bin/todo.mjs <key> claim <row> --by <session> [--note "..."] [--minutes 30]
 //   node bin/todo.mjs <key> release <row> --by <session> --note "where it stands"
 //   node bin/todo.mjs <key> log <row> --by <session> "what was done or found"
 //   node bin/todo.mjs <key> finish <row> --by <session> --evidence "what was run and what it showed" [--pr-url <url>]
+//   node bin/todo.mjs <key> review <row> --by <who checked> --verdict passed|failed --note "what was checked and what it showed" [--commit <id>]
 //   node bin/todo.mjs <key> ask <row> --by <session> --question "..." [--options "A|B"] [--recommended A] [--why "..."] [--blocking]
+//   node bin/todo.mjs <key> ask <row> --by <session> --question "what to look at" --look <link or path>   show the owner something
 //   node bin/todo.mjs <key> coordinate [--max 4] [--since <iso>] [--no-cleanup]   the top chat's report and one brief per ready row
 //   node bin/todo.mjs <key> add <row-id> '<json>'            new row; gets no, place, createdAt, updatedAt
 //   node bin/todo.mjs <key> update <row | meta/summary> '<json>'   merge; sets updatedAt (status done: use finish, or --force)
@@ -24,13 +28,13 @@
 //   node bin/todo.mjs <key> rules                          the rules agents must follow (--force: the owner's own correction)
 //   node bin/todo.mjs <key> systems [Linux,Windows | --clear]   the project's systems (sub-boards); no list: show them
 //   node bin/todo.mjs <key> chart [<id>] [--system S]       flow charts with each step's progress
-//   node bin/todo.mjs <key> chart set '<json>' [--by s]     add or replace a flow chart (see README, "Flow charts")
+//   node bin/todo.mjs <key> chart set '<json>' [--by s]     add or replace a flow chart (more: "Flow charts" in the guide)
 //   node bin/todo.mjs <key> chart remove <id>               remove a flow chart
 //   node bin/todo.mjs <key> pause | resume                 the owner's Pause button: no agent starts a new task
 //   node bin/todo.mjs <key> nonstop on|off                 the owner's Non-stop button: background workers go on until all is done
 //   node bin/todo.mjs <key> context                        what every agent on this project is told
 //   node bin/todo.mjs <key> stats                          tries: right, wrong, no answer, and minutes per right answer
-//   node bin/todo.mjs <key> guide [outcomes|agents|tools|safety|nonstop]   how to get work done well
+//   node bin/todo.mjs <key> guide [outcomes|agents|tools|safety|nonstop|look WORDS]   how to get work done well
 //   node bin/todo.mjs <key> tools find <need or words> | tools use <name> [--call X --args '<json>'] [--reason "..."] [--by s]
 //   node bin/todo.mjs <key> tools                          the tools this board knows, and who allowed them
 // --system <name> on list, next, claim, release, log, finish, ask, done and update works on that
@@ -40,30 +44,38 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  ACK_KINDS, ackRow, addRow, askRow, cardOf, coordinate, inboxItems, markDone, claimRow, deleteRow, isPaused, keepGoing, rowList, PAUSED, finishRow, getDoc, inboxLines, listLines, searchLines, numberOf, pad,
+  ACK_KINDS, CHECKED_BY, logForced, ackRow, addRow, askRow, cardOf, coordinate, inboxItems, markDone, claimRow, deleteRow, isPaused, keepGoing, rowList, PAUSED, finishRow, reviewRow, getDoc, inboxLines, listLines, searchLines, numberOf, pad,
   projectsFor, readyRows, releaseRow, rowsOf, updateRow, setChart, removeChart, chartText,
 } from '../server/lists.mjs';
-import { rulesText } from '../server/rules.mjs';
+import { say } from '../server/talk.mjs';
+import { deliver } from '../server/owner-words.mjs';
+import { checkName, rulesText } from '../server/rules.mjs';
 import { statsLine } from '../server/attempts.mjs';
 import { contextText, withContext } from '../server/context.mjs';
+import { readAloud } from '../server/handbook.mjs';
 import { NEEDS, guideText } from '../server/knowledge.mjs';
 import { askBoard } from '../server/toolservice.mjs';
-import { REGISTRY, config, findList, load, now, save, write } from '../server/store.mjs';
+import { REGISTRY, config, findList, load, now, save, withLock, write } from '../server/store.mjs';
+import { folderOf, keyFor, labelOf, patternFor } from '../server/whose.mjs';
 
 const args = process.argv.slice(2);
 const SWITCHES = new Set(['--codex', '--json', '--owner', '--all', '--claim', '--blocking', '--force', '--no-cleanup', '--clear']); // flags that take no value
 // Words that are not flags or flag values, in order: key, command, target, then the JSON or log text.
 // A lone "--" ends the flags: everything after it is text, even when it starts with "--".
-const end = args.indexOf('--');
-const flags = end >= 0 ? args.slice(0, end) : args;
-const positional = flags.filter((a, i) => !a.startsWith('--') && !(i > 0 && flags[i - 1].startsWith('--') && !SWITCHES.has(flags[i - 1])))
-  .concat(end >= 0 ? args.slice(end + 1) : []);
+// Read once, in order: what follows a flag is its value, also when it looks like a flag itself.
+const positional = [], given = new Map();
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === '--') { positional.push(...args.slice(i + 1)); break; }
+  if (!args[i].startsWith('--')) positional.push(args[i]);
+  else if (SWITCHES.has(args[i])) given.set(args[i], true);
+  else { if (!given.has(args[i])) given.set(args[i], args[i + 1]); i++; }
+}
 const [key, command, target, raw] = positional;
-const flag = (name) => flags.includes(`--${name}`);
-const value = (name) => { const i = flags.indexOf(`--${name}`); return i >= 0 ? flags[i + 1] : undefined; };
+const flag = (name) => given.has(`--${name}`);
+const value = (name) => { const v = given.get(`--${name}`); return v === true ? undefined : v; };
 // --force is the owner's own correction: it skips the rules for agents (server/rules.mjs).
-const rules = !flags.includes('--force');
-const USAGE = 'Usage: todo.mjs projects | register <key> ... | <key> list|search|inbox|ack|done|next|coordinate|get|claim|release|log|finish|ask|add|update|delete|systems|chart|rules|guide|tools|stats|pause|resume|nonstop ...';
+const rules = !flag('force');
+const USAGE = 'Usage: todo.mjs projects | register <key> ... | <key> say|list|search|inbox|ack|done|next|coordinate|get|claim|release|log|finish|ask|add|update|delete|systems|chart|rules|guide|tools|stats|pause|resume|nonstop ...';
 
 function body() {
   if (!raw) throw new Error('Missing JSON');
@@ -73,6 +85,7 @@ function body() {
 function by() {
   const name = value('by');
   if (!name) throw new Error(`${command} needs --by <session name>`);
+  checkName(name);
   return value('system') ? { name, system: value('system') } : name;
 }
 
@@ -100,21 +113,34 @@ async function tools() {
 }
 
 function register() {
-  const name = command;
-  const label = value('label');
-  const match = value('match');
-  const file = value('file');
-  if (!/^[a-z0-9-]{2,40}$/.test(name ?? '') || !label || !match || !file || !path.isAbsolute(file)) {
-    throw new Error('Usage: todo.mjs register <key> --label "..." --match "..." --file "<absolute path to the project\'s own todo.json>"');
+  let name = command, label = value('label'), match = value('match'), file = value('file'), folder = null;
+  const at = name && /[\\/]|^\.+$/.test(name) ? path.resolve(name) : null; // only a folder: the rest follows from it
+  if (at) {
+    if (!fs.statSync(at, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`There is no folder ${at}. Give the path of your project's folder.`);
+    folder = fs.realpathSync.native(at); file ??= path.join(folder, '.todo', 'todo.json');
+  } else if (!/^[a-z0-9-]{2,40}$/.test(name ?? '') || !label || !match || !file || !path.isAbsolute(file)) {
+    throw new Error('Usage: todo.mjs register "<your project\'s folder>", or: todo.mjs register <key> --label "..." --match "..." --file "<absolute path to the project\'s own todo.json>"');
   }
-  new RegExp(match); // throws on a bad pattern
-  const registry = config();
-  const entry = { key: name, label, match, file: file.split(path.sep).join('/') };
-  const at = registry.projects.findIndex((p) => p.key === name);
-  if (at >= 0) registry.projects[at] = entry; else registry.projects.push(entry);
-  save(REGISTRY, registry);
-  if (!load(entry.file).docs['meta/summary']) {
-    write(entry.file, 'set', 'meta/summary', { updatedAt: now(), now: 'New list.', run: { active: false } });
+  if (match) new RegExp(match); // throws on a bad pattern
+  if (!path.isAbsolute(file)) throw new Error('--file takes a whole path');
+  if (!at) fs.mkdirSync(path.dirname(file), { recursive: true }); // only here: a list whose folder is gone later is not made anew
+  const slashes = (p) => p.split(path.sep).join('/');
+  const registry = withLock(REGISTRY, (stillMine) => {
+    const now = config(); let entry;
+    if (at) {
+      // The same folder again is the same project. A folder with a name that is taken gets a number after it.
+      const own = now.projects.find((p) => p.file && (path.resolve(p.file) === path.resolve(file) || (folderOf(p) && path.resolve(folderOf(p)) === folder))), called = path.basename(folder) || folder;
+      name = own?.key ?? keyFor(called, (k) => now.projects.some((p) => p.key === k));
+      label ??= own?.label ?? (now.projects.some((p) => labelOf(p) === called) ? `${called} (${path.basename(path.dirname(folder))})` : called);
+      if (own) file = path.resolve(own.file);
+      entry = { ...own, key: name, label, match: match ?? own?.match ?? patternFor(folder), folder: slashes(folder), file: slashes(file) };
+    } else entry = { key: name, label, match, file: slashes(file) };
+    const place = now.projects.findIndex((p) => p.key === name);
+    if (place >= 0) now.projects[place] = entry; else now.projects.push(entry);
+    save(REGISTRY, now, stillMine); file = entry.file; return now;
+  });
+  if (!load(file).docs['meta/summary']) {
+    write(file, 'set', 'meta/summary', { updatedAt: now(), now: 'New list.', run: { active: false } });
   }
   console.log(`${name} registered: http://127.0.0.1:${registry.port}/${name}`);
 }
@@ -124,13 +150,17 @@ function next() {
   const effort = flag('effort') ? value('effort') ?? '' : undefined;
   const ready = readyRows(rowsOf(key, typeof me === 'object' ? me : {}).rows, me, Date.now(), effort);
   if (!ready.length) return 'Nothing is ready.';
-  if (flag('claim')) claimRow(key, ready[0].id, me, { effort, rules });
+  if (flag('claim')) { claimRow(key, ready[0].id, me, { effort, rules }); if (!rules) logForced(key, [ready[0].id], 'claim'); }
   else if (isPaused(rowsOf(key).data)) return PAUSED;
   const { rows } = rowsOf(key, typeof me === 'object' ? me : {});
-  return withContext(key, cardOf(rows.find((r) => r.id === ready[0].id), rows));
+  return withContext(key, cardOf(rows.find((r) => r.id === ready[0].id), rows), flag('claim') ? { to: typeof me === 'object' ? me.name : me, task: `${ready[0].no ?? ''} ${ready[0].title}`.trim() } : {});
 }
 
+/// What the owner wrote on the tasks this session holds, once, before the answer to its command.
+const told = () => (value('by') ? deliver(key, by()) : '');
+
 try {
+  if (command === 'finish' && !flag('force')) { const words = told(); if (words) throw new Error(`${words}\nNot finished yet: the owner wrote this while you worked. Act on it, then finish again.`); }
   if (key === 'projects') {
     const out = projectsFor(value('cwd') ?? '');
     if (flag('json')) console.log(JSON.stringify(out));
@@ -143,6 +173,10 @@ try {
     }
   }
   else if (!key || !command) throw new Error(USAGE);
+  else if (command === 'say') {
+    const got = await say(key, positional.slice(2).join(' '), by(), { ref: value('row') });
+    console.log(got.text); if (!got.ok) process.exitCode = 1;
+  }
   else if (command === 'list') console.log(listLines(key, { section: value('section'), ownerOnly: flag('owner'), all: flag('all'), by: value('by'), system: { name: value('by') ?? null, system: value('system') ?? undefined } }).join('\n'));
   else if (command === 'search') console.log(searchLines(key, positional.slice(2).join(' '), {
     section: value('section'), all: flag('all'),
@@ -156,8 +190,9 @@ try {
     const marked = ackRow(key, target, only);
     console.log(marked.length ? `${target}: marked ${marked.join(', ')} handled` : `${target}: nothing to mark`);
   } else if (command === 'done') {
-    const rows = markDone(key, positional.slice(2), { version: value('version'), note: value('note'), system: value('system'), rules });
-    console.log(`${rows.length} row${rows.length === 1 ? '' : 's'} done: ${rows.map((row) => pad(row.no)).join(', ')}`);
+    const rows = markDone(key, positional.slice(2), { version: value('version'), note: value('note'), system: value('system'), by: rules ? by() : undefined, review: rules, rules }); // --force: the owner's own correction
+    if (!rules) logForced(key, positional.slice(2), 'done');
+    console.log(`${rows.length} row${rows.length === 1 ? '' : 's'} done: ${rows.map((row) => pad(row.no)).join(', ')}${rows.some((row) => row.review?.state === 'waiting') ? `. ${CHECKED_BY}` : ''}`);
   }
   else if (command === 'next') console.log(next());
   else if (command === 'coordinate') console.log(coordinate(key, { max: value('max') === undefined ? 4 : Number(value('max')), cleanup: !flag('no-cleanup'), since: value('since'), by: value('system') ? { name: null, system: value('system') } : undefined }));
@@ -165,11 +200,11 @@ try {
     const doc = getDoc(key, target);
     if (!doc || flag('json') || String(target).includes('/')) console.log(JSON.stringify(doc, null, 1));
     else { const { rows } = rowsOf(key, value('system') ?? null); console.log(cardOf(rows.find((r) => r.no === doc.no && r.title === doc.title) ?? doc, rows)); }
-  } else if (command === 'claim') { const { row } = claimRow(key, target, by(), { note: value('note'), minutes: value('minutes'), rules }); console.log(`${numberOf(row)} claimed until ${row.claim.until}`); }
+  } else if (command === 'claim') { const { row } = claimRow(key, target, by(), { note: value('note'), minutes: value('minutes'), rules }); const words = told(); if (words) console.log(words); console.log(`${numberOf(row)} claimed until ${row.claim.until}`); }
   else if (command === 'release') console.log(releaseRow(key, target, by(), { note: value('note'), rules }));
   else if (command === 'rules') console.log(rulesText());
-  else if (command === 'guide') console.log(guideText(target));
-  else if (command === 'context') console.log(contextText(key) || 'No context yet. Write it on the page, or as .md files in .todo/context.');
+  else if (command === 'guide') console.log(target === 'look' ? readAloud(process.argv.slice(5).join(' ')) : guideText(target));
+  else if (command === 'context') console.log(contextText(key) || 'No context yet. Write it as .md files in .todo/context.');
   else if (command === 'stats') console.log(statsLine(rowList(load(findList(key).file))) || 'No tries yet.');
   else if (command === 'tools') console.log(await tools());
   else if (command === 'keep-going') console.log(JSON.stringify(keepGoing(key)));
@@ -186,17 +221,20 @@ try {
     else console.log(chartText(key, target ?? null, value('system') ? { name: null, system: value('system') } : null).join('\n'));
   }
   else if (command === 'finish') console.log(finishRow(key, target, by(), { evidence: value('evidence'), prUrl: value('pr-url'), rules }));
+  else if (command === 'review') console.log(reviewRow(key, target, by(), { verdict: value('verdict'), note: value('note'), commit: value('commit'), rules }));
   else if (command === 'ask') {
     console.log(askRow(key, target, by(), { question: value('question'), options: (value('options') ?? '').split('|').filter(Boolean),
-      recommended: value('recommended'), why: value('why'), blocking: flag('blocking'), rules }));
+      recommended: value('recommended'), why: value('why'), look: value('look'), blocking: flag('blocking'), rules }));
   } else if (command === 'add') console.log(`${pad(addRow(key, target, body(), { rules }).no)} ${target} added`);
   else if (command === 'update') {
     const patch = body();
-    if (patch.status === 'done' && !flag('force')) throw new Error('Use finish to mark a row done: it needs --evidence of how the work was checked (or --force for an owner correction).');
-    updateRow(key, target, patch, { system: value('system'), rules }); console.log(`${target} updated`);
+    // Named, it is a session's change: a task another session holds is refused.
+    updateRow(key, target, patch, { system: value('system'), rules, ...(value('by') && !flag('force') ? { by: by() } : {}) }); console.log(`${target} updated`);
   }
   else if (command === 'delete') { deleteRow(key, target); console.log(`${target} deleted`); }
   else throw new Error(USAGE);
+  if (!rules && ['add', 'update', 'claim', 'release', 'finish', 'review', 'ask'].includes(command)) logForced(key, [String(target).replace(/^tasks\//, '')], ['add', 'update'].includes(command) ? Object.keys(body()).join(', ') : command);
+  if (['next', 'log', 'update', 'ask', 'release'].includes(command)) { const words = told(); if (words && command !== 'next') console.log(words); } // the card of `next` has them already
 } catch (error) {
   console.error(error.message + (error.rules ? ' The owner can add --force to finish it as it is.' : ''));
   process.exit(1);

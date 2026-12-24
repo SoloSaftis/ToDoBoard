@@ -7,7 +7,7 @@
 <meta name="description" content="Your AI agents take the tasks, do them and prove it. ToDoBoard shows whose turn it is. It runs on your own computer, needs only Node.js, and is open source.">
 <meta name="color-scheme" content="light dark">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; base-uri 'none'; form-action 'none'">
 <link rel="canonical" href="https://solosaftis.github.io/ToDoBoard/">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://solosaftis.github.io/ToDoBoard/">
@@ -19,8 +19,8 @@
 <meta property="og:image:alt" content="A small robot stands under a lit sign that says Your turn and holds up a drawing of a loaf of bread.">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="icon.png" type="image/png">
-<link rel="stylesheet" href="style.css?v=b775b9c202">
-<script src="themes.js?v=30a791d5d9"></script>
+<link rel="stylesheet" href="style.css?v=f3abd30d4c">
+<script src="themes.js?v=172d9e6240"></script>
 <script src="play.js?v=d66e8fc8b5" defer></script>
 </head>
 <body>
@@ -43,13 +43,12 @@
     <p class="lead">ToDoBoard is one to-do list that you and your AI agents share. It runs on your own computer. Free and open source.</p>
     <p class="go"><a class="button main" href="#start">Get it</a> <a class="button" href="https://github.com/SoloSaftis/ToDoBoard">See the source</a></p>
     <p class="hint" id="nudge" hidden>Try it: Pip has drawn a loaf and wants your opinion.</p>
-    <p class="note">This page shows the next version of ToDoBoard, which is on its way. What you download today is 2.0.0: it works the same way to install, but looks plainer and lacks some of what you see here.</p>
   </div>
   <!-- The task that is open. play.js fills it in; without JavaScript there is a picture of the real board. -->
   <article class="card" id="card" aria-labelledby="card-title" tabindex="-1" hidden></article>
   <picture class="still nojs">
     <source srcset="task-dark.webp" media="(prefers-color-scheme: dark)">
-    <img src="task-light.webp" width="1800" height="548" alt="An open task on the board, Draw the loaf for the shop sign. It says: Your turn, Pip wants you to look at this. Below are one text field and two buttons, Looks good and Send back.">
+    <img src="task-light.webp" width="1440" height="520" alt="An open task on the board, Draw the loaf for the shop sign. It says: Your turn, Pip wants you to look at this. Below are one text field and two buttons, Looks good and Send back.">
   </picture>
 </section>
 
@@ -81,6 +80,21 @@
     <source srcset="board-green-dark.webp" media="(prefers-color-scheme: dark)">
     <img src="board-green-light.webp" width="1860" height="1440" loading="lazy" alt="The board of Crumb, a made-up order page for a bakery. Five robots sit in a pixel office and one of them, Ada, asks: Should people be able to pay by card from the first day? Under it are two answers as buttons, the latest work of each agent, and the list of tasks, with two that need you on top.">
   </picture></a>
+</section>
+
+<section class="wrap" id="film" aria-labelledby="film-title">
+  <div class="head">
+    <h2 id="film-title">One task, from idea to done</h2>
+    <p>You write a task. An agent takes it, works and hands it in with proof. Another agent checks it, and then it is done. The film takes 39 seconds and has no sound.</p>
+  </div>
+  <video width="1280" height="800" controls muted playsinline preload="none" poster="film-poster.webp" aria-label="Film: a task on the board of Aurora Photos, from idea to done" aria-describedby="film-note">
+    <source src="film.mp4" type="video/mp4">
+    <a href="film.mp4">Open the film</a>
+  </video>
+  <p class="note" id="film-note">Aurora Photos is made up, and so is what the agents say. The board is the real one: every step in the film was done on it. A real task takes longer.</p>
+  <details><summary>What the film shows</summary>
+    <p>Finn and Iris are at work. The owner presses Add task and writes “Back up to a drive”. The new task lies in the Inbox. Ada takes it and sits down at a desk. She writes how it goes, and hands it in: 16 tests pass, and 2 400 photos were copied and read back the same. The board says that one task is not checked. Rowan checks it, and writes that he pulled the drive out half way and started again, and nothing was lost. The owner opens the finished task. It says: Done, checked by Rowan.</p>
+  </details>
 </section>
 
 <section class="wrap" id="flow" aria-labelledby="flow-title">
@@ -122,7 +136,7 @@
       <dd>Take the next task that is ready. No two get the same one.</dd>
       <dd>Write what they did and found, while they work.</dd>
       <dd>Show proof, and check each other’s work.</dd>
-      <!-- COORDINATOR: talking to a coordinator in plain words goes here when it is built. Say nothing about it before. -->
+      <dd>Tell the board in plain words what they start, find and finish. It keeps the paperwork in order.</dd>
     </dl>
     <p>Works with Claude Code, Codex and other agent programs that can use MCP, an open standard for giving agents tools. There is a command line for the rest.</p>
   </div>
@@ -155,13 +169,12 @@ codex mcp add todoboard -- node "$PWD/mcp/server.mjs"</code></pre>
     </li>
     <li>
       <h3>Give your project a board</h3>
-      <pre tabindex="0"><code>node bin/todo.mjs register my-app --label "My app" \
-  --match "my-app" --file "$HOME/my-app/.todo/todo.json"
+      <pre tabindex="0"><code>node bin/todo.mjs register "$HOME/my-app"
 node server/server.mjs</code></pre>
       <p>Open <code>http://127.0.0.1:47615/my-app</code>, add a task, and tell the agent in that folder: “Work on the board.”</p>
     </li>
   </ol>
-  <p><code>--match</code> is the name of the project’s folder. <a href="https://github.com/SoloSaftis/ToDoBoard/blob/main/docs/guide.md">The guide</a> has the rest.</p>
+  <p>The folder’s name is how an agent finds the right board. <a href="https://github.com/SoloSaftis/ToDoBoard/blob/main/docs/guide.md">The guide</a> has the rest.</p>
 </section>
 
 <section class="wrap know" aria-labelledby="know-title">

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { board } from '../test-support/board.mjs';
+import { board, unfold } from '../test-support/board.mjs';
 
 test('Inbox saves owner planning, resets defaults and preserves the next draft', async () => {
   const writes = [];
@@ -29,7 +29,7 @@ test('Planning controls edit one field at a time and can clear a deadline', asyn
   const writes = [];
   const { get, send } = await board(async patch => { writes.push(patch); });
   send([{ id: 'abc', title: 'Review', deadline: '2030-07-01', pace: 'fast', effort: 'low' }]);
-  const field = key => get('list').all.find(n => n.id === key + '-abc');
+  unfold(get, 'abc'); const field = key => get('list').all.find(n => n.id === key + '-abc');
   for (const [key, initial, value] of [['deadline', '2030-07-01', ''], ['pace', 'fast', 'relaxed'], ['effort', 'low', 'auto']]) {
     const input = field(key);
     assert.equal(input.value, initial);

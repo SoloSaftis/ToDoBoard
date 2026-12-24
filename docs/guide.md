@@ -1,12 +1,10 @@
 # The ToDoBoard guide
 
-> This guide is written for the next version of ToDoBoard. In 2.0.0, which you download today, some commands and pages are missing.
-
 Everything the [README](../README.md) leaves out. Words used here: a **row** is a task, the **owner** is you, a **session** is one running agent, and a **claim** is an agent's hold on a task.
 
 **On the page:** [The board](#the-board) · [Flow charts, release plan and systems](#flow-charts-release-plan-and-systems) · [Non-stop and Pause](#work-non-stop-and-pause)
-**Setting up:** [Add a project](#add-a-project) · [Claude Code](#claude-code) · [Codex](#use-with-codex--chatgpt) · [Codex at login](#codex-at-login--linux) · [Smia](#smia-the-window-around-the-board) · [Local AI](#local-ai-coordinator-optional)
-**For agents:** [How sessions work a list](#how-sessions-work-a-list) · [Rules](#rules-for-agents) · [Tools of the MCP server](#mcp-server) · [Many agents](#running-many-sub-agents-from-one-chat) · [Your own workers](#automatic-assignments) · [Context](#context-what-agents-know) · [Ready-made tools](#tools-for-agents)
+**Setting up:** [Add a project](#add-a-project) · [Claude Code](#claude-code) · [Codex](#use-with-codex--chatgpt) · [Codex at login](#codex-at-login--linux) · [Settings](#settings) · [Local AI](#local-ai-coordinator-optional)
+**For agents:** [Talking to the coordinator](#talking-to-the-coordinator) · [How sessions work a list](#how-sessions-work-a-list) · [Rules](#rules-for-agents) · [Tools of the MCP server](#mcp-server) · [Many agents](#running-many-sub-agents-from-one-chat) · [Your own workers](#automatic-assignments) · [Context](#context-what-agents-know) · [Ready-made tools](#tools-for-agents)
 **Looking things up:** [Commands](#commands) · [Row format](#row-format) · [Files](#what-is-where) · [Settings in the environment](#settings-in-the-environment) · [Safety in detail](#safety-in-detail) · [Limits](#limits) · [Benchmark](#benchmark)
 
 ## The board
@@ -25,14 +23,14 @@ Everything else is under **More**: Done when, files, evidence, the whole work lo
 
 - **Handing back.** Looks good, Send back and an answer take the task out of Needs you at once and put it first in Ready, with your words. **Undo** takes it back until an agent has read it. What you write to an agent at work comes with its next answer from the board, and it cannot finish before it has read it.
 - **Questions** stand right under the office, one at a time, the oldest first, with the agent's advice and a place for your own words.
-- **Groups** in the list say what a task needs now: Needs you, No report, At work, Yours to do, Ready, Inbox, Blocked, Waiting for review, Later. A finished task waits for a review until another agent has checked it. No agent takes a task in **Later**; only you bring it back.
+- **Groups** in the list say what a task needs now: Needs you, No report, At work, Yours to do, Ready, Inbox, Blocked, Not checked, Later. A finished task is not checked until another agent has looked at the work; its title is struck through after that. No agent takes a task in **Later**; only you bring it back.
 - **Filters** include Everything, For you, Inbox, Ready for agents, In progress, Blocked, Updated, Since yesterday and History. The numbers at the top open exactly the tasks they count.
 - **Search** with **/**, across titles, numbers, notes, questions, answers and names. 9, 009 and #009 all find task #009. **Esc** clears it.
 - **Order.** Drag the dots, or focus them and use the arrow keys. **Do this next** puts a task in front.
 - **Flow** is a map of what waits for what, from left to right. Finished tasks are left out until you press **Show finished**, and a ring of tasks that wait for each other is pointed out. **Full screen** leaves only the tasks and the search.
-- **The office** has a desk for each agent that holds a task now. **Asks you** means it waits for your answer, **No report** that it has written nothing for 20 minutes. When a claim runs out, the desk is empty again. The room follows the date and the time of day. **Hide room** folds it away; the **⋯** menu can hide only its decorations.
+- **The office** has a desk for each agent that holds a task now. A wider page has more desks; when all are taken, the agents sit in rows, up to a hundred of them. **Asks you** means it waits for your answer, **No report** that it has written nothing for 20 minutes. When a claim runs out, the desk is empty again. The room follows the date and the time of day. **Hide room** folds it away; the **⋯** menu can hide only its decorations.
 - **Names.** Agents get friendly names, such as Iris or Juniper, instead of codes. Hold the pointer over a name to see the code. The board knows only what agents write; it cannot see if a program is still running.
-- **Colours** and light or dark are in the **⋯** menu. Your browser remembers them. The themes are in `smia/web/palettes.js`.
+- **Colours** and light or dark are in the **⋯** menu. Your browser remembers them. The themes are in `board/palettes.js`.
 
 **Deadline, priority, pace and effort.** Within the same deadline group and priority, fast work goes before normal and relaxed work. Pace changes only the order. Effort **Auto** sends small wording edits to Low, broad or sensitive work (firmware, security) to High and the rest to Medium; the program that runs your agents decides what model that means.
 
@@ -42,31 +40,30 @@ Everything else is under **More**: Done when, files, evidence, the whole work lo
 
 **Release plan** ties a version to a date, in up to eight steps with tasks linked by number. It shows the first unfinished step and counts down. A missing or dropped task needs a look before the step counts as done. Tasks use the earlier of the step's date and their own. Removing the plan keeps the tasks, and finishing it publishes nothing.
 
-**Systems** split one board into sub-boards, for example Linux and Windows. Choose **Systems** in the **⋯** menu and enter the names. Each system has its own status, claim and evidence for a task; **Overview** shows them all. A task with no system ticked is shared and has one state. A task counts as done in Overview when every system it names is done or not needed.
+**Systems** split one board into sub-boards, for example Linux and Windows. Choose **Add a tool** and **Systems** in the **⋯** menu and enter the names. Each system has its own status, claim and evidence for a task; **Overview** shows them all. A task with no system ticked is shared and has one state. A task counts as done in Overview when every system it names is done or not needed.
 
 ## Work non-stop, and Pause
 
 Two buttons at the top of the board decide how agents work. They are yours: the board's tools for agents cannot press them.
 
-- **Work non-stop**: background workers take every ready task, one after the other, until all are done or the rest waits for you. You can lock the screen: the computer is kept awake while work is going on (tested on Linux only). It stays on for new tasks until you turn it off. It needs the Codex worker from [Codex at login](#codex-at-login--linux).
+- **Work non-stop**: background workers take every ready task, one after the other, until all are done or the rest waits for you. You can lock the screen: the computer is kept awake while work is going on (tested on Linux only). It stays on for new tasks until you turn it off. It needs the Codex worker from [Codex at login](#codex-at-login--linux) or [workers of your own](#automatic-assignments).
 - **Pause agents**: nobody starts a new task. Agents finish the task they are on. Without a pause, a session that took work from the board goes on to the next ready task by itself.
 
-In non-stop work each result is checked by a second, fresh Codex, unless you turn that off in Settings. What passes is committed to the local branch `nonstop` in `~/.local/state/todoboard/PROJECT/work.git`. Your own checkout is never changed and nothing is pushed. To look at it: `git fetch ~/.local/state/todoboard/PROJECT/work.git nonstop`, then `git log FETCH_HEAD`.
+In non-stop work each result is checked by a second, fresh Codex, unless you turn that off in [the settings](#settings). What passes is committed to the local branch `nonstop` in `~/.local/state/todoboard/PROJECT/work.git`. Your own checkout is never changed and nothing is pushed. To look at it: `git fetch ~/.local/state/todoboard/PROJECT/work.git nonstop`, then `git log FETCH_HEAD`.
 
-**Tries.** The board tells work done right from work that was wrong, not proven, or gave no answer at all, and shows minutes per right answer. After three failed tries on a task (1 to 10 in Settings), agents stop and ask you.
+**Tries.** The board tells work done right from work that was wrong, not proven, or gave no answer at all, and shows minutes per right answer. After three failed tries on a task (1 to 10 in [the settings](#settings)), agents stop and ask you.
 
 ## Add a project
 
-Three ways, all with the same result:
+Two ways, with the same result:
 
-- **On the page:** open `http://127.0.0.1:47615/app#new`, give a name, a folder and what you want to make.
-- **By command:** `node bin/todo.mjs register my-app --label "My app" --match "my-app" --file "/whole/path/to/my-app/.todo/todo.json"`. The key has 2 to 40 small letters, digits or dashes. `--match` is a pattern (a regular expression) for the name of the project's folder.
+- **By command:** `node bin/todo.mjs register "$HOME/my-app"`. The name comes from the folder, and the list is kept in `.todo/todo.json` there. Another name for the page: add `--label "My app"`. An agent that works in this folder, or in one below it, gets this board. When a project lies inside another one, the inner one counts. To keep the list elsewhere: `node bin/todo.mjs register my-app --label "My app" --match "my-app" --file "/whole/path/to/my-app/.todo/todo.json"`. The key has 2 to 40 small letters, digits or dashes, and `--match` is the name of the project's folder.
 - **By an agent:** paste this into a session that is open in the project, with your own path for `<ToDoBoard>`:
 
 ```text
 Give this project its own local to-do list in ToDoBoard (<ToDoBoard>; read its README.md first).
 1. Choose a private place in this project for the list file, for example .todo/todo.json, and add it to .gitignore if the repository is or will be public. Tell me the path before writing.
-2. Register it: node <ToDoBoard>/bin/todo.mjs register <key> --label "<Project>" --match "<pattern for this folder's name>" --file "<whole path>"
+2. Register it: node <ToDoBoard>/bin/todo.mjs register "<whole path of the project>" --file "<whole path>"
 3. If the project already has a to-do list, move its rows in with todo.mjs add. Keep titles, statuses, notes and order. Do not delete the old list; say where it is.
 4. From now on work the list with the todoboard tools: todo_inbox first, todo_next with claim to start, a log line at each milestone, todo_finish with evidence. Never write to another project's list.
 5. Show me the result: node <ToDoBoard>/bin/todo.mjs <key> list
@@ -147,7 +144,7 @@ When the list lives outside the checkout, pass the Git root after the key to the
 - In Start-only mode, adding a row leaves it idle. **Start** queues an eligible task once. Pause, task dependencies, overlapping files and the agent limit still apply. Other coordinators in automatic mode may claim ordinary work independently. Avoid running two coordinators for one project.
 - Each job starts a separate, ephemeral Codex session and consumes your account usage. The task and relevant committed code may be sent to the model. The worker uses the latest local Git commit, excluding uncommitted changes, private notes outside the task, and untracked files. Codex shell access uses a workspace-only permission profile with network disabled.
 - The service records the assignment, local log location and result on the row. Verified checks can finish automatically. Changes land in a separate source snapshot with a binary-capable Git patch. Edited tasks wait for review. Check `~/.local/state/todoboard/myapp/<run>/changes.patch` against the commit in `base.txt`. Nothing is applied, committed, installed or published automatically. Local logs and patches can contain project data and remain until you remove them.
-- **Stop** cancels a current job. After a timeout or an invalid result it is tried again, up to the number of tries in Settings; then you are asked. A stopped job needs a fresh Start. Each run gets 25 minutes, or the time you choose in Settings.
+- **Stop** cancels a current job. After a timeout or an invalid result it is tried again, up to three times; then you are asked. A stopped job needs a fresh Start. Each run gets 25 minutes. Both numbers are in [the settings](#settings).
 
 Check the service or remove its login entry with
 
@@ -156,9 +153,23 @@ systemctl --user status todoboard-codex-myapp.service
 node install.mjs --remove-codex myapp
 ```
 
-## Smia, the window around the board
+## Settings
 
-The server also shows a workbench at `/app`: your projects, a chat with your agents, context, plugins and every setting in one window. [Smia](https://github.com/SoloSaftis/Smia) is its own project now and has its own guide; the board works without it. Settings are kept in `~/.config/smia/settings.json`, chats in `~/.local/share/todoboard/chats`. `"app"` in `projects.json` can name another web folder.
+A few choices have no button on the board. They are in `~/.config/smia/settings.json`, a small file you may write yourself. What it does not say has its usual value:
+
+```json
+{ "tries": 3, "minutes": 25, "review": true, "workerModel": "", "autoTools": true }
+```
+
+| Name | What |
+|---|---|
+| `tries` | Failed tries on a task before you are asked (1 to 10). |
+| `minutes` | Time for one task of a background worker (5 to 120). |
+| `review` | A second, fresh Codex checks each result in non-stop work. |
+| `workerModel` | The model for Codex workers. Empty: what Codex itself is set to. |
+| `autoTools` | Agents may use the checked, safe tools without asking you. |
+
+The folder is named after [Smia](https://github.com/SoloSaftis/Smia), a larger program with this board in it, and the two share the file. You do not need Smia. Another folder: `TODO_SMIA`.
 
 ## Local AI coordinator (optional)
 
@@ -173,9 +184,7 @@ exist in the project, every ready task exactly once. Nothing leaves the computer
 there is something to look at and stops after two idle minutes, which frees the graphics memory.
 Without it the board works as before.
 
-The easy way is the **Coordinator AI** page in Smia: pick or download a model, try it, and switch it on for a project. The server then starts and stops it. Settings are in `~/.config/smia/ai.json`.
-
-By hand you need `llama-server` from [llama.cpp](https://github.com/ggml-org/llama.cpp/releases) and a model
+You need `llama-server` from [llama.cpp](https://github.com/ggml-org/llama.cpp/releases) and a model
 file (`.gguf`) of about 2 GB:
 
 ```sh
@@ -184,11 +193,50 @@ TODO_AI_SERVER=/path/to/llama-server TODO_AI_MODEL=/path/to/model.gguf node bin/
 
 `TODO_AI_DEVICE=Vulkan0` chooses the graphics card; `--once` looks at the board once and stops.
 
+## Talking to the coordinator
+
+An agent says one thing in plain words, with the tool `todo_say` or `todo.mjs <key> say --by <name> "..."`, and gets a
+short answer at once: what the board did, what others found or are changing that matters to it, and what to do next.
+A task is named by its number, `#012`; without one it is the task the agent has.
+
+| Words | What the board does |
+|---|---|
+| `what next?`, `take the next task`, `start #012` | names a task; the last two claim one and show it in full. With nothing ready, it names finished work that waits for a review |
+| `new task: ...` | adds the task, with the words as its note |
+| `#012 done when: ...` | writes how one can see that it is done, when nobody has |
+| `found the cause: ...`, `changing page.html`, and all else | keeps it on the task, with the files it says it changes |
+| `stuck: ...` | keeps it, and says what may help |
+| `done: node --test, 41 pass, 0 fail` | finishes the agent's own task; it then waits until another agent has run the check |
+| `step 2 done`, `done, all steps: ...` | ticks the steps |
+| `handing back`, `handing back: ...` | gives the task back with the words for the next agent |
+| `ask the owner: A or B? I would pick A because ...` | puts the question on your page |
+| `reviewed #012: passed, ...` or `failed, ...` | a review, refused to whoever made the work |
+| `#012: ...` on a task another agent has | a message for that agent, and nothing else |
+| any question: `is anyone changing page.html?` | looks, and changes nothing |
+
+- **An exact form, or a note.** Only the forms above (English or Norwegian) change the board. A start and a step stand alone:
+  `start #012` and `step 2 done`, with nothing after them ("now" and "please" are fine). Everything else is kept as a note, in full, and the answer shows
+  the form to use. When a `done: ...` names another task too, nothing is finished until it says `done #012: ...`.
+- **When an agent's time ran out** and nobody else took the task, its next words on it, also a note, take the task again. What you
+  wrote meanwhile is shown first.
+- **Nobody judges the words.** The coordinator does not decide whether a report is true. Another agent runs the check.
+- **Paperwork.** The coordinator fills in only what it really knows: the check other tasks on the same files were
+  finished with, the kind, the answers to a question. That is marked as a draft, and never replaces anyone's words. How
+  to see that a task is done is asked for, not made up, and files are never guessed.
+- **Without a model** it works the same. Plain code (`server/talk.mjs`) knows the forms.
+  A running local model is asked only about unclear words from an agent without a task, for a better guess in that answer,
+  and for at most 2.5 seconds. Later, on its own time, it may suggest how to see that a task is done.
+- **It cannot** approve, publish, spend, run commands or answer for you. What an agent, a file or a web page says is kept
+  as that agent's words and is never an instruction to it.
+- On the page, what agents said and what the coordinator answered is one conversation in the task, with the last of it in sight.
+
 ## How sessions work a list
+
+With the exact tools instead of plain words:
 
 1. `todo_inbox`. Handle the owner's items first (new rows, answers, notes, moves, drops).
 2. `todo_next` with `claim: true`. The row is now yours; nobody else can claim it.
-3. Do the work. At each milestone, `todo_update` with a `log` line: what you did or found.
+3. Do the work, and say what you find (`todo_say`, or `todo_update` with a `log` line).
 4. Run the row's `verify`.
 5. `todo_finish` with evidence: what you ran or checked and what it showed (refused while a
    `blockedBy` row is open). It says which
@@ -217,7 +265,9 @@ TODO_AI_SERVER=/path/to/llama-server TODO_AI_MODEL=/path/to/model.gguf node bin/
 ### Automatic assignments
 
 **Pause** stops new assignments. The **⋯** menu on the board sets how many agents
-work at once (1–8, default 4), and shows when the browser last reached the board.
+work at once (1 to 100, usually 4), suggests a number for this computer, and shows when
+the browser last reached the board. While too little memory is free, new agents wait and
+the page says why; those at work go on.
 
 Available workers automatically take ready tasks. **Start** puts a ready task
 ahead of ordinary work or requeues a stopped task. **Queued** means it is still
@@ -240,7 +290,7 @@ Choose how workers connect.
   `{"status":"done","evidence":"Checked both fixture outputs against their expected hashes."}`
   or `{"status":"waiting","note":"Which export format should I use?"}`.
   The coordinator manages claims. A worker has 29 minutes. After an invalid result or a timeout the task is
-  tried again, up to the number of tries in Settings, and then you are asked. Use Ctrl+C to stop the pool.
+  tried again, up to the number of tries in [the settings](#settings), and then you are asked. Use Ctrl+C to stop the pool.
 
 Opening the page does not launch a model. Workers receive private board content
 and run with your permissions. Use a restricted environment, treat task text
@@ -279,41 +329,48 @@ given back too. Each time a sub-agent reports, the top chat calls `todo_coordina
 
 ### Rules for agents
 
-The board refuses work from agents that is not filled in. The rules are in `server/rules.mjs`.
-Agents get them from the MCP server, `todo.mjs <key> rules` prints them, and the page shows them
-under **Rules for agents**.
+1. Talk to the coordinator in plain words: ask it for work, and tell it what you start, find, get stuck on, leave and finish. It does the paperwork. A task is yours when it says so.
+2. Done means you ran a check. Say which, what it gave, and what you could not check.
+3. Someone else reviews your work, never you.
+4. Only the owner decides what is public, costs money, cannot be undone or is a matter of taste. Ask through the coordinator, with what you would pick and why.
+5. Leave tasks in "Later" and the owner's own words as they are.
 
-- **A new task** needs a title, a note (what, why, what is known; 80+ characters), at least two
-  acceptance checks, `verify`, `files`, `outOfScope`, `priority`, `kind` and `effort`, and
-  `systems` when the project has them. Placeholders such as "TBD" do not count. A refusal lists
-  everything that is missing.
-- **An update** cannot empty one of those fields.
-- **Finishing** needs a filled-in task, a work log and evidence of at least 60 characters. A task
-  you added yourself may be short: the agent fills in acceptance, verify and files.
-- **Later**: a task in the section "Later" is put aside. No agent takes, starts or moves it; only you bring it back,
-  on the page. An agent already working on it may finish.
-- **A review** of finished work comes from an agent that did not make it, with a note on what it checked. The board refuses
-  anybody who worked on it. Work that fails is open again. The board knows agents by name and session: a chat that gives itself
-  a new `agent` name looks like another agent, so start a real second one. Tasks finished before this version show no review.
-- **Handing back** needs a note on where it stands, and **a question** needs options, a
-  recommendation and the reason.
+They are in `server/rules.mjs`. Agents get them from the MCP server, `todo.mjs <key> rules` prints them, and the page
+shows them under **Rules for agents**. What the board's own code holds agents to:
+
+- **Finishing** needs evidence in the agent's own words. The board does not judge whether it is true. It refuses only empty
+  words ("done", "works", "tests should pass") and numbers that say no: failed tests above zero, or an exit code other than 0,
+  unless the text explains them ("known from before").
+- **A review**: finished work waits until an agent with another name says that it ran the check. Nobody who finished the task,
+  had it or logged work on it may do that. Work that fails is open again. Only a task that said
+  `none: why` under Files before anybody started needs none.
+  The board knows agents only by name and session. A chat that gives itself a new name looks like another agent, and the
+  board cannot see whether the check was really run, so start a real second one. Tasks finished before reviews existed show none.
+- **Your own way in** is open and leaves a line in the task's log: `--force` on the command line ("changed with --force: status"),
+  and closing a task or changing a review on the page ("set from the page: done, no review"). It is no lock against programs that
+  run under your own user.
+- **Later**: no agent takes, starts or moves a task in the section "Later"; only you bring it back, on the page. An agent
+  already working on it may finish.
+- **Your words**, your answers and what you set on the page stay as they are.
+- **A missing field** is no reason to refuse: the task says it is not written yet. An update cannot empty what somebody wrote.
+- Finishing many tasks at once at a release (`todo_done`) needs work in each one's log.
 
 What you do on the page is not limited. On the command line, `--force` is your own correction and
 skips the checks. `"rules": "off"` at the top of `projects.json` switches them off for every board.
-The checks measure that a field is filled in, not that it is true, so review still matters. The
-automatic worker (`bin/coordinator.mjs`) cannot edit tasks, so only its evidence is checked, as before.
+The board cannot see whether evidence is true. That is what the review is for.
 
 ## MCP server
 
 A session then has the `todo_*` tools in place of shell commands. The server works on one
-list: the one whose pattern matches the folder the session is in (or `TODO_PROJECT` when
-set). A call that names another project is refused; a session whose folder matches no list
-(or more than one) may read but not write; and there is no delete tool, so a session cannot
+list: the one of the project folder the session is in, also from a Git worktree of that project
+(or `TODO_PROJECT` when set). A call that names another project is refused; a session whose
+folder belongs to no project, or to two equally, may read but not write; and there is no delete tool, so a session cannot
 damage another project's list by mistake. It loads when a session starts.
 
 | Tool | What |
 |---|---|
-| `todo_inbox` | Start here: what the owner did on the page and nobody has handled, the board in one line, the best ready row. |
+| `todo_say` | Talk to the coordinator in plain words, and it does the rest. See [Talking to the coordinator](#talking-to-the-coordinator). |
+| `todo_inbox` | What the owner did on the page and nobody has handled, the board in one line, the best ready row. |
 | `todo_next` | The best ready row as a full card (checks, verify, files, steps, notes, last log lines); `claim: true` claims it in the same step. |
 | `todo_search` | Find open tasks by number, ID, agent name, title, notes, steps, log or evidence. Every word in `query` must match, ignoring case. Use `section` to narrow results or `all: true` to include history. Search leaves claims and inbox items untouched. |
 | `todo_list` | Open rows in the owner's order, one line each, board line on top; `all: true` adds finished rows. |
@@ -330,6 +387,7 @@ damage another project's list by mistake. It loads when a session starts.
 | `todo_wait` | Wait as one free agent for a safe, ready task; it comes back claimed. |
 | `todo_chart` | Show, draw or remove flow charts. |
 | `todo_guide` | How to get work done well here: outcomes, agents, tools. |
+| `todo_wiki`, `todo_context` | Read the project's own wiki, and how much each AI is given. |
 | `todo_tools` | Find and use a checked, ready-made tool. |
 | `todo_projects` | The lists registered for a folder, with their page addresses. |
 
@@ -376,6 +434,8 @@ These rules guide agents that work through the board. They are not a wall agains
 
 Plain Markdown files, one subject each, in two places: `~/.config/smia/context/` for you, in every project, and `.todo/context/` in a project for that project. Every agent that starts a task gets them first. There is room for 12,000 characters; when you wrote more, notes marked **important** go first, then those that share words with the task, and a note goes along whole or not at all. A file moved to the `off` folder is kept but not used. `node bin/todo.mjs <key> context` prints exactly what agents get.
 
+A project can have its own **wiki** in `.todo/wiki/*.md`, with pages in the form `## Title`, `Kind:`, `Words:` and text. Agents read it with `todo_wiki`. The **handbook** that comes with the board (`knowledge/handbook.md`) is about agents, kinds of work and what to do when it goes wrong; an agent looks things up with `todo_guide` and `look`, you with `todo.mjs <key> guide look WORDS`.
+
 The text goes to the AI service the agent uses, so keep passwords and private details out, and decide if `.todo/context` belongs in the project's Git.
 
 ## Commands
@@ -383,11 +443,12 @@ The text goes to the AI service the agent uses, so keep passwords and private de
 ```
 node server/server.mjs                      start the page server (the add-on does this for you)
 node bin/todo.mjs projects                  every registered list and its address
+node bin/todo.mjs <key> say --by <s> "..."        tell or ask the coordinator anything, in plain words
 node bin/todo.mjs <key> search "wifi antenna" [--section Now] [--all]
 node bin/todo.mjs <key> list [--all]        open rows, in order (--all: done and dropped too)
 node bin/todo.mjs <key> inbox [--json]      what you added, answered, noted or moved on the page
 node bin/todo.mjs <key> ack <row> [--only new,answer,note,action,moved]   mark that row's inbox items handled
-node bin/todo.mjs <key> done <row>... [--version 1.4.0] [--note "..."]    finish rows in one write at a release (--force: your own correction, for rows that are not filled in)
+node bin/todo.mjs <key> done <row>... --by <s> [--version 1.4.0] [--note "..."]    finish rows in one write at a release (--force: your own correction, for rows that are not filled in)
 node bin/todo.mjs <key> coordinate [--max 4]   the coordinator's report and one brief per ready row
 node bin/todo.mjs <key> next --by <s> [--claim] [--effort low|medium|high]          the best ready row, in full
 node bin/todo.mjs <key> get <row>                        one row as a card (--json: raw)
@@ -457,13 +518,14 @@ A task that is handed back has `handedBack`, finished work has `review` (`state`
 
 | Path | What |
 |---|---|
-| `server/server.mjs`, `server/page.html` | The local page server, and the board's page. |
+| `server/server.mjs`, `server/board-server.mjs`, `server/page.html` | The local page server, and the board's page. |
+| `server/talk.mjs` | The coordinator: what agents may say in plain words. |
+| `board/` | What the page loads: whose turn it is, names, the map, the office and the colour themes. |
 | `server/store.mjs`, `server/lists.mjs` | Reading and writing a list file; what can be done with a list. |
 | `server/rules.mjs`, `server/fields.mjs` | The rules for agents, and the fields they may write. |
 | `bin/todo.mjs` | The command line. |
 | `mcp/server.mjs` | The same lists as `todo_*` tools for agents. |
 | `addon/`, `agents/`, `skills/` | What `install.mjs` copies to `~/.claude`. |
-| `smia/web/` | The office, the themes and the window around the board. |
 | `tests/` | `node --test tests/*.test.mjs` |
 
 A project's list, with its order, notes and decisions, lives in that project and nowhere else.
@@ -477,7 +539,7 @@ A project's list, with its order, notes and decisions, lives in that project and
 | `TODO_PROJECT` | The one project an MCP server works for. |
 | `TODO_SESSION` | The name of a session from the start. |
 | `TODO_SYSTEM` | Which system this computer is, for boards with systems. |
-| `TODO_HOME` | A copy of its own: lists, settings, chats and port in this folder, apart from your everyday one. Give the same to `bin/todo.mjs`. |
+| `TODO_HOME` | A copy of its own: lists, settings and port in this folder, apart from your everyday one. Give the same to `bin/todo.mjs`. |
 | `TODO_INSTALL_HOME` | Where `install.mjs` installs, instead of your home. |
 
 ## Safety in detail
@@ -520,6 +582,18 @@ allows it only with `--force`, for the owner's own corrections.
   allowlist (`update` still needs `--force` for done). Sessions should use the MCP tools.
 - Opening a list beside the chat goes through the session, so a short line appears in the
   chat for each click.
+## Uninstall
+
+From the ToDoBoard folder:
+
+```sh
+node install.mjs --uninstall
+claude mcp remove --scope user todoboard
+codex mcp remove todoboard
+```
+
+The first line takes away the 16 files that `node install.mjs` copied to `~/.claude`, and nothing else there. Leave out the lines for programs you did not connect. A Codex worker goes with `node install.mjs --remove-codex PROJECT`. Then stop the page server and delete the folder. Your boards stay: each is a file in its own project, `.todo/todo.json`, unless you chose another place. Your notes and settings stay in `~/.config/smia/`.
+
 ## Benchmark
 
 `bench/` measures which way of working gets small coding tasks done fastest and best. There are
